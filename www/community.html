@@ -16,7 +16,7 @@
 .btn:active{background:#2b62c4}
 .btn.ghost{background:#eef4fd;color:#3978e5;padding:8px 14px;font-size:13px}
 #joinBtn{width:100%;margin-top:14px}
-#messages{height:46vh;min-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 12px}
+#messages{height:58vh;min-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 12px}
 .msg{max-width:82%;padding:10px 14px;border-radius:16px;background:#eef4fd;color:#203653;align-self:flex-start;overflow-wrap:anywhere}
 .msg.mine{background:#3978e5;color:#fff;align-self:flex-end}
 .msg .who{display:block;font-size:12px;font-weight:bold;opacity:.75;margin-bottom:3px}
@@ -62,12 +62,12 @@
         </div>
         <div id="messages"><div class="empty">No messages yet. Say hello!</div></div>
         <div class="send-row">
-            <input type="text" id="textInput" maxlength="200" placeholder="Type a message..." autocomplete="off">
+            <input type="text" id="textInput" maxlength="300" placeholder="Type a message..." autocomplete="off">
             <button class="btn" id="sendBtn">Send</button>
         </div>
         <div id="chatMsg"></div>
     </section>
-    <p class="note">Only the latest 50 messages are kept, in the ESP32's memory — nothing is stored on the SD card or flash.</p>
+    <p class="note">Only the latest 100 messages are kept, in the ESP32's memory — nothing is stored on the SD card or flash.</p>
 </main>
 
 <footer class="footer">
@@ -134,7 +134,7 @@ function addMessage(m) {
     div.appendChild(who);
     div.appendChild(document.createTextNode(m.text));
     messagesEl.appendChild(div);
-    while (messagesEl.children.length > 50) messagesEl.firstChild.remove();
+    while (messagesEl.children.length > 100) messagesEl.firstChild.remove();
     messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 
@@ -151,7 +151,7 @@ async function poll() {
 }
 
 async function send() {
-    var text = textInput.value.trim().slice(0, 200);
+    var text = textInput.value.trim().slice(0, 300);
     if (!text) return;
     textInput.value = "";
     try {

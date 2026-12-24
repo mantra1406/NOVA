@@ -242,6 +242,65 @@
                 <p id="moduleMessage" class="admin-message"></p>
             </div>
             
+            <!-- WI-FI SETTINGS -->
+            <div class="admin-panel">
+                <h2>Wi-Fi Settings</h2>
+                <p>Change the NOVA network name and password.
+                   Applies after you restart the ESP32.</p>
+                <label>Wi-Fi name (SSID)</label>
+                <input id="wifiNameInput" class="admin-input"
+                       maxlength="32" autocomplete="off">
+                <label>New Wi-Fi password (leave blank to keep current)</label>
+                <input id="wifiPassInput" class="admin-input"
+                       type="password" maxlength="63"
+                       autocomplete="new-password"
+                       placeholder="Minimum 8 characters">
+                <button id="wifiSaveButton" class="admin-button">
+                    Save Wi-Fi Settings
+                </button>
+                <p id="wifiMessage" class="admin-message"></p>
+            </div>
+
+            <!-- NETWORK CLIENTS -->
+            <div class="admin-panel">
+                <div class="admin-top">
+                    <h2>Network Users</h2>
+                    <button id="clientsRefreshButton" class="admin-button">
+                        Refresh
+                    </button>
+                </div>
+                <p>Devices that recently opened NOVA. Block removes a
+                   device's access to NOVA pages and chat. (It stays
+                   connected to Wi-Fi — change the Wi-Fi password
+                   above to fully remove someone.)</p>
+                <div id="clientList">Loading users...</div>
+                <p id="clientMessage" class="admin-message"></p>
+            </div>
+
+            <!-- ADMIN LOGIN + CHAT -->
+            <div class="admin-panel">
+                <h2>Admin Login &amp; Chat</h2>
+                <p>Change your admin username/password, or clear the
+                   Community chat for everyone.</p>
+                <label>Current admin password</label>
+                <input id="credCurrent" class="admin-input" type="password"
+                       autocomplete="current-password">
+                <label>New username (leave blank to keep)</label>
+                <input id="credUser" class="admin-input" maxlength="32"
+                       autocomplete="off">
+                <label>New password (leave blank to keep)</label>
+                <input id="credPass" class="admin-input" type="password"
+                       maxlength="63" autocomplete="new-password"
+                       placeholder="Minimum 6 characters">
+                <button id="credSaveButton" class="admin-button">
+                    Update Admin Login
+                </button>
+                <button id="clearChatButton" class="admin-button delete-button">
+                    Clear Community Chat
+                </button>
+                <p id="credMessage" class="admin-message"></p>
+            </div>
+
             <!-- FILE UPLOAD -->
             <div class="admin-panel">
                 <h2>File Manager</h2>
@@ -295,6 +354,7 @@
             loadDashboard();
             loadAdminFiles();
             loadModules();
+            loadClients();
         }
 
         async function checkSession() {
@@ -595,6 +655,135 @@
                 }
             }
         );
+        async function loadClients() {
+            const container = document.getElementById("clientList");
+            try {
+                const response = await fetch("/api/admin/clients");
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error("load");
+                document.getElementById("wifiNameInput").value =
+                    data.wifi_name || "";
+                container.innerHTML = "";
+                if (data.clients.length === 0) {
+                    container.textContent = "No users seen yet.";
+                    return;
+                }
+                data.clients.forEach(client => {
+                    const row = document.createElement("div");
+                    row.className = "file-row";
+                    const info = document.createElement("div");
+                    const title = document.createElement("strong");
+                    title.textContent = client.ip +
+                        (client.you ? " (you)" : "") +
+                        (client.blocked ? " — BLOCKED" : "");
+                    const detail = document.createElement("small");
+                    detail.textContent = " · last: " + client.last_path +
+                        " · " + client.seconds_ago + "s ago";
+                    info.appendChild(title);
+                    info.appendChild(detail);
+                    const actions = document.createElement("div");
+                    actions.className = "file-actions";
+                    if (!client.you) {
+                        const btn = document.createElement("button");
+                        btn.className = "admin-button" +
+                            (client.blocked ? "" : " delete-button");
+                        btn.textContent = client.blocked ? "Unblock" : "Block";
+                        btn.addEventListener("click", async () => {
+                            const res = await fetch("/api/admin/block", {
+                                method: "POST",
+                                headers: {"Content-Type": "application/json"},
+                                body: JSON.stringify({
+                                    ip: client.ip,
+                                    blocked: !client.blocked
+                                })
+                            });
+                            const result = await res.json();
+                            document.getElementById("clientMessage")
+                                .textContent = result.message || "";
+                            loadClients();
+                        });
+                        actions.appendChild(btn);
+                    }
+                    row.appendChild(info);
+                    row.appendChild(actions);
+                    container.appendChild(row);
+                });
+            } catch (error) {
+                container.textContent = "Unable to load users.";
+            }
+        }
+
+        document.getElementById("clientsRefreshButton")
+            .addEventListener("click", loadClients);
+
+        document.getElementById("wifiSaveButton")
+            .addEventListener("click", async () => {
+                const message = document.getElementById("wifiMessage");
+                const name = document.getElementById("wifiNameInput")
+                    .value.trim();
+                const password = document.getElementById("wifiPassInput")
+                    .value;
+                if (!name) {
+                    message.textContent = "Wi-Fi name cannot be empty.";
+                    return;
+                }
+                if (password && password.length < 8) {
+                    message.textContent =
+                        "Password must be at least 8 characters.";
+                    return;
+                }
+                try {
+                    const res = await fetch("/api/admin/wifi", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({name, password})
+                    });
+                    const data = await res.json();
+                    message.textContent = data.message ||
+                        (data.success ? "Saved." : "Could not save.");
+                    if (data.success) {
+                        document.getElementById("wifiPassInput").value = "";
+                    }
+                } catch (error) {
+                    message.textContent = "Could not reach NOVA.";
+                }
+            });
+
+        document.getElementById("credSaveButton")
+            .addEventListener("click", async () => {
+                const message = document.getElementById("credMessage");
+                try {
+                    const res = await fetch("/api/admin/credentials", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({
+                            current_password:
+                                document.getElementById("credCurrent").value,
+                            username:
+                                document.getElementById("credUser").value.trim(),
+                            password:
+                                document.getElementById("credPass").value
+                        })
+                    });
+                    const data = await res.json();
+                    message.textContent = data.message || "";
+                    if (data.success) {
+                        document.getElementById("credCurrent").value = "";
+                        document.getElementById("credPass").value = "";
+                    }
+                } catch (e) { message.textContent = "Could not reach NOVA."; }
+            });
+
+        document.getElementById("clearChatButton")
+            .addEventListener("click", async () => {
+                if (!confirm("Clear the Community chat for everyone?")) return;
+                const res = await fetch("/api/admin/clear-chat",
+                    {method: "POST"});
+                const data = await res.json();
+                document.getElementById("credMessage").textContent =
+                    data.message || "";
+            });
+
         async function loadModules() {
             const container = document.getElementById("moduleControls");
             const message = document.getElementById("moduleMessage");

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA Network</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.net-wrap{width:92%;max-width:760px;margin:35px auto 60px;text-align:center}
+.net-wrap h1{margin:8px 0 4px;color:#203653}
+.net-wrap .sub{color:#687993;margin:0 0 22px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;text-align:left}
+.card{background:rgba(255,255,255,.88);border:1px solid #dce8f8;border-radius:18px;padding:22px;box-shadow:0 12px 40px rgba(35,80,140,.08)}
+.card small{display:block;color:#687993;font-weight:bold;letter-spacing:1px;margin-bottom:8px}
+.card strong{font-size:24px;color:#203653;overflow-wrap:anywhere}
+.how{margin-top:16px;text-align:left}
+.how li{margin:8px 0;color:#40536e}
+.note{font-size:13px;color:#687993;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+<header class="navbar">
+    <a href="/" class="brand">NOVA<span>.</span></a>
+    <nav class="top-links">
+        <a href="/arcade">Arcade</a>
+        <a href="/ai">AI Lab</a>
+        <a href="/community">Community</a>
+        <a href="/network">Network</a>
+        <a href="/files">Files</a>
+        <a href="/system">System</a>
+    </nav>
+    <div class="live-status"><span class="status-dot"></span> ONLINE</div>
+</header>
+
+<main class="net-wrap">
+    <div class="eyebrow">MODULE 04 · NETWORK</div>
+    <h1>NOVA Network</h1>
+    <p class="sub">This ESP32 is the network — it creates its own Wi-Fi and serves every NOVA page itself. No internet needed.</p>
+
+    <div class="grid">
+        <div class="card"><small>WI-FI NAME (SSID)</small><strong id="ssid">--</strong></div>
+        <div class="card"><small>NOVA ADDRESS</small><strong id="ip">192.168.4.1</strong></div>
+        <div class="card"><small>DEVICES CONNECTED</small><strong id="clients">--</strong></div>
+        <div class="card"><small>NETWORK UPTIME</small><strong id="uptime">--</strong></div>
+    </div>
+
+    <div class="card how">
+        <small>HOW TO JOIN</small>
+        <ol>
+            <li>Connect your phone/laptop to the Wi-Fi name shown above (ask the admin for the password).</li>
+            <li>Open <b>http://192.168.4.1</b> in your browser.</li>
+            <li>Chat in Community, play Arcade rooms, download from File Space.</li>
+        </ol>
+        <p class="note">Note: while connected to NOVA, your device has no internet — that's normal, NOVA is a local network. The admin can change the Wi-Fi name/password and remove users from the Admin panel.</p>
+    </div>
+</main>
+
+<footer class="footer">
+    <div class="footer-main">
+        <a href="/" class="brand">NOVA<span>.</span></a>
+        <span>YOUR UNIVERSE. YOUR RULES.</span>
+    </div>
+    <div class="footer-bottom">
+        <span>© 2026 NOVA 2.0</span>
+        <a href="/admin" class="admin-link">⚙ Admin Login</a>
+        <span>DEVELOPED BY <strong>JOYSAD</strong></span>
+    </div>
+</footer>
+
+<script>
+"use strict";
+function fmtUptime(ms) {
+    var s = Math.floor(ms / 1000);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    if (h > 0) return h + "h " + m + "m";
+    if (m > 0) return m + "m " + (s % 60) + "s";
+    return s + "s";
+}
+async function load() {
+    try {
+        var res = await fetch("/api/status");
+        var data = await res.json();
+        document.getElementById("ssid").textContent = data.wifi || "NOVA";
+        document.getElementById("ip").textContent = data.ip || "192.168.4.1";
+        document.getElementById("clients").textContent =
+            data.clients === null || data.clients === undefined ? "--" : data.clients;
+        document.getElementById("uptime").textContent = fmtUptime(data.uptime_ms || 0);
+    } catch (e) {}
+}
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

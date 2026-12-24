@@ -58,11 +58,19 @@ STORAGE_SOURCE = "internal"
 CHAT_MESSAGES = []
 CHAT_NEXT_ID = 1
 CHAT_LAST_POST = {}
-CHAT_MAX_MESSAGES = 50
+CHAT_MAX_MESSAGES = 100
 CHAT_TTL_MS = 60 * 60 * 1000
 ROOMS = {}
 ROOM_TTL_MS = 30 * 60 * 1000
 MAX_ROOMS = 8
+
+# Admin-managed Wi-Fi settings + client blocking (persisted).
+WIFI_SSID = None
+WIFI_PASS = None
+ADMIN_USER_CURRENT = None
+ADMIN_PASS_CURRENT = None
+BLOCKED_IPS = []
+SEEN_CLIENTS = {}
 
 MODULES = {
     "arcade": True,
@@ -77,7 +85,13 @@ CONFIG_FILE = "/nova_config.json"
 
 
 def load_config():
-    global MODULES
+    global MODULES, WIFI_SSID, WIFI_PASS, BLOCKED_IPS
+    global ADMIN_USER_CURRENT, ADMIN_PASS_CURRENT
+
+    WIFI_SSID = WIFI_NAME
+    WIFI_PASS = WIFI_PASSWORD
+    ADMIN_USER_CURRENT = ADMIN_USERNAME
+    ADMIN_PASS_CURRENT = ADMIN_PASSWORD
 
     try:
         with open(CONFIG_FILE, "r") as file:
@@ -89,6 +103,25 @@ def load_config():
             if name in saved and isinstance(saved[name], bool):
                 MODULES[name] = saved[name]
 
+        wifi = data.get("wifi", {})
+        if isinstance(wifi.get("name"), str) and wifi["name"]:
+            WIFI_SSID = wifi["name"][:32]
+        if isinstance(wifi.get("password"), str) and \
+                len(wifi["password"]) >= 8:
+            WIFI_PASS = wifi["password"][:63]
+
+        admin = data.get("admin", {})
+        if isinstance(admin.get("username"), str) and admin["username"]:
+            ADMIN_USER_CURRENT = admin["username"][:32]
+        if isinstance(admin.get("password"), str) and \
+                len(admin["password"]) >= 6:
+            ADMIN_PASS_CURRENT = admin["password"][:63]
+
+        blocked = data.get("blocked_ips", [])
+        if isinstance(blocked, list):
+            BLOCKED_IPS = [ip for ip in blocked
+                           if isinstance(ip, str)][:32]
+
         print("NOVA configuration loaded")
 
     except:
@@ -99,7 +132,13 @@ def load_config():
 def save_config():
     try:
         with open(CONFIG_FILE, "w") as file:
-            json.dump({"modules": MODULES}, file)
+            json.dump({
+                "modules": MODULES,
+                "wifi": {"name": WIFI_SSID, "password": WIFI_PASS},
+                "admin": {"username": ADMIN_USER_CURRENT,
+                          "password": ADMIN_PASS_CURRENT},
+                "blocked_ips": BLOCKED_IPS
+            }, file)
 
         print("Configuration saved")
         return True
@@ -122,7 +161,7 @@ def mount_sd_card():
 
         spi = machine.SPI(
             2,
-            baudrate=1000000,
+            baudrate=8000000,
             polarity=0,
             phase=0,
             sck=machine.Pin(SD_SCK_PIN),
@@ -137,7 +176,7 @@ def mount_sd_card():
         last_error = None
         for attempt in range(2):
             try:
-                sd = sdcard.SDCard(spi, cs, baudrate=1000000)
+                sd = sdcard.SDCard(spi, cs, baudrate=8000000)
                 break
             except Exception as error:
                 last_error = error
@@ -146,18 +185,30 @@ def mount_sd_card():
         if sd is None:
             raise last_error
 
+        print("SD card answered, sectors:", sd.sectors)
         try:
             os.mount(os.VfsFat(sd), SD_MOUNT)
-        except OSError:
-            # Already mounted (soft reboot in Thonny) is fine if
-            # the mount point is actually readable.
-            os.listdir(SD_MOUNT)
+        except OSError as mount_error:
+            # Already mounted (soft reboot in Thonny) is fine only
+            # if the mount point is actually readable.
+            try:
+                os.listdir(SD_MOUNT)
+            except OSError:
+                raise OSError(
+                    "card answered but filesystem mount failed ("
+                    + str(mount_error) + ") - format card as FAT32, "
+                    "not exFAT/NTFS")
 
         SD_MOUNTED = True
         ACTIVE_UPLOAD_DIR = SD_UPLOAD_DIR
         STORAGE_SOURCE = "sd"
         print("SD card mounted at", SD_MOUNT)
 
+    except ImportError:
+        SD_MOUNTED = False
+        ACTIVE_UPLOAD_DIR = UPLOAD_DIR
+        STORAGE_SOURCE = "internal"
+        print("SD card not mounted: sdcard.py missing on device root")
     except Exception as error:
         SD_MOUNTED = False
         ACTIVE_UPLOAD_DIR = UPLOAD_DIR
@@ -185,9 +236,14 @@ def start_wifi():
     ap.active(False)
     time.sleep(1)
     ap.active(True)
+    try:
+        ap.config(max_clients=10)
+    except Exception:
+        pass
+
     ap.config(
-        essid=WIFI_NAME,
-        password=WIFI_PASSWORD,
+        essid=WIFI_SSID or WIFI_NAME,
+        password=WIFI_PASS or WIFI_PASSWORD,
         authmode=network.AUTH_WPA2_PSK
     )
 
@@ -195,7 +251,7 @@ def start_wifi():
         time.sleep(0.1)
 
     print("NOVA Wi-Fi started")
-    print("SSID:", WIFI_NAME)
+    print("SSID:", WIFI_SSID or WIFI_NAME)
     print("IP:", ap.ifconfig()[0])
 
 
@@ -257,7 +313,7 @@ def system_info(admin=False):
     info = {
         "device": "ESP32",
         "platform": "MicroPython",
-        "wifi": WIFI_NAME,
+        "wifi": WIFI_SSID or WIFI_NAME,
         "ip": AP.ifconfig()[0] if AP is not None else None,
         "free_ram": free_ram,
         "alloc_ram": alloc_ram,
@@ -542,7 +598,7 @@ def stream_download(client, name):
 
         with open(path, "rb") as file:
             while True:
-                chunk = file.read(512)
+                chunk = file.read(4096)
                 if not chunk:
                     break
                 client.send(chunk)
@@ -637,16 +693,20 @@ def serve_static(client, filename, content_type):
         path = WWW + filename
         size = os.stat(path)[6]
 
+        cache = ""
+        if filename.endswith(".css") or filename.endswith(".js"):
+            cache = "Cache-Control: max-age=600\r\n"
         client.send((
             "HTTP/1.1 200 OK\r\n"
             "Content-Type: " + content_type + "\r\n"
             "Content-Length: " + str(size) + "\r\n"
+            + cache +
             "Connection: close\r\n\r\n"
         ).encode())
 
         with open(path, "rb") as file:
             while True:
-                chunk = file.read(512)
+                chunk = file.read(4096)
                 if not chunk:
                     break
                 client.send(chunk)
@@ -723,7 +783,7 @@ def handle_chat_post(client, request, ip):
         return
 
     name = clean_text(data.get("name"), 20)
-    text = clean_text(data.get("text"), 200)
+    text = clean_text(data.get("text"), 300)
     if not name or not text:
         send_json(client,
                   {"success": False,
@@ -951,11 +1011,23 @@ def handle_room_rematch(client, request):
 
 
 def handle_request(client, request, ip):
-    global RESTART_REQUESTED
+    global RESTART_REQUESTED, WIFI_SSID, WIFI_PASS
+    global ADMIN_USER_CURRENT, ADMIN_PASS_CURRENT
 
     method = request["method"]
     path = request["path"]
-    
+
+    SEEN_CLIENTS[ip] = {"last": time.ticks_ms(), "path": path}
+    if len(SEEN_CLIENTS) > 32:
+        oldest = min(SEEN_CLIENTS,
+                     key=lambda k: SEEN_CLIENTS[k]["last"])
+        del SEEN_CLIENTS[oldest]
+
+    if ip in BLOCKED_IPS:
+        send_response(client, "403 Forbidden",
+                      "You have been removed from NOVA by the admin.")
+        return
+
     # Check whether a public module is enabled
     module_paths = {
         "/arcade": "arcade",
@@ -989,7 +1061,7 @@ def handle_request(client, request, ip):
         "/arcade/multiplayer": ("multiplayer.html", "text/html"),
         "/ai": ("module.html", "text/html"),
         "/community": ("community.html", "text/html"),
-        "/network": ("module.html", "text/html"),
+        "/network": ("network.html", "text/html"),
         "/system": ("system.html", "text/html"),
         "/style.css": ("style.css", "text/css"),
         "/app.js": ("app.js", "application/javascript"),
@@ -1029,7 +1101,7 @@ def handle_request(client, request, ip):
             send_json(client, {"success": False}, "400 Bad Request")
             return
 
-        if username == ADMIN_USERNAME and password == ADMIN_PASSWORD:
+        if username == ADMIN_USER_CURRENT and password == ADMIN_PASS_CURRENT:
             login_attempts.pop(ip, None)
             token = create_token()
             sessions[token] = time.ticks_ms()
@@ -1090,6 +1162,144 @@ def handle_request(client, request, ip):
         send_json(client, info)
         return
     
+    # ADMIN WI-FI SETTINGS (applies after restart)
+    if method == "POST" and path == "/api/admin/wifi":
+        if not is_authenticated(request):
+            send_json(client, {"success": False}, "401 Unauthorized")
+            return
+        data = read_json(client, request)
+        if not data:
+            send_json(client, {"success": False}, "400 Bad Request")
+            return
+        name = clean_text(data.get("name"), 32)
+        password = data.get("password")
+        if not name:
+            send_json(client,
+                      {"success": False,
+                       "message": "Wi-Fi name cannot be empty."},
+                      "400 Bad Request")
+            return
+        if password:
+            if not isinstance(password, str) or \
+                    not 8 <= len(password) <= 63:
+                send_json(client,
+                          {"success": False,
+                           "message": "Password must be 8-63 characters."},
+                          "400 Bad Request")
+                return
+        old_name, old_pass = WIFI_SSID, WIFI_PASS
+        WIFI_SSID = name
+        if password:
+            WIFI_PASS = password
+        if not save_config():
+            WIFI_SSID, WIFI_PASS = old_name, old_pass
+            send_json(client, {"success": False}, "500 Internal Server Error")
+            return
+        send_json(client, {
+            "success": True,
+            "message": "Saved. Restart NOVA to apply the new Wi-Fi settings."
+        })
+        return
+
+    # ADMIN CLIENT LIST + BLOCK / UNBLOCK
+    if method == "GET" and path == "/api/admin/clients":
+        if not is_authenticated(request):
+            send_json(client, {"success": False}, "401 Unauthorized")
+            return
+        now = time.ticks_ms()
+        clients = []
+        for client_ip, seen in SEEN_CLIENTS.items():
+            clients.append({
+                "ip": client_ip,
+                "last_path": seen["path"],
+                "seconds_ago": time.ticks_diff(now, seen["last"]) // 1000,
+                "blocked": client_ip in BLOCKED_IPS,
+                "you": client_ip == ip
+            })
+        clients.sort(key=lambda c: c["seconds_ago"])
+        send_json(client, {
+            "success": True,
+            "clients": clients,
+            "blocked_ips": BLOCKED_IPS,
+            "wifi_name": WIFI_SSID or WIFI_NAME
+        })
+        return
+
+    if method == "POST" and path == "/api/admin/block":
+        if not is_authenticated(request):
+            send_json(client, {"success": False}, "401 Unauthorized")
+            return
+        data = read_json(client, request)
+        if not data:
+            send_json(client, {"success": False}, "400 Bad Request")
+            return
+        target = clean_text(data.get("ip"), 45)
+        block = data.get("blocked")
+        if not target or not isinstance(block, bool):
+            send_json(client, {"success": False}, "400 Bad Request")
+            return
+        if block and target == ip:
+            send_json(client,
+                      {"success": False,
+                       "message": "You cannot block your own device."},
+                      "400 Bad Request")
+            return
+        if block and target not in BLOCKED_IPS:
+            BLOCKED_IPS.append(target)
+        if not block and target in BLOCKED_IPS:
+            BLOCKED_IPS.remove(target)
+        save_config()
+        send_json(client, {
+            "success": True,
+            "message": ("Blocked " if block else "Unblocked ") + target,
+            "blocked_ips": BLOCKED_IPS
+        })
+        return
+
+    # ADMIN CREDENTIAL CHANGE
+    if method == "POST" and path == "/api/admin/credentials":
+        if not is_authenticated(request):
+            send_json(client, {"success": False}, "401 Unauthorized")
+            return
+        data = read_json(client, request)
+        if not data:
+            send_json(client, {"success": False}, "400 Bad Request")
+            return
+        if data.get("current_password") != ADMIN_PASS_CURRENT:
+            send_json(client,
+                      {"success": False,
+                       "message": "Current password is wrong."},
+                      "403 Forbidden")
+            return
+        new_user = clean_text(data.get("username"), 32)
+        new_pass = data.get("password")
+        if new_pass and (not isinstance(new_pass, str) or
+                         not 6 <= len(new_pass) <= 63):
+            send_json(client,
+                      {"success": False,
+                       "message": "New password must be 6-63 characters."},
+                      "400 Bad Request")
+            return
+        if new_user:
+            ADMIN_USER_CURRENT = new_user
+        if new_pass:
+            ADMIN_PASS_CURRENT = new_pass
+        save_config()
+        send_json(client, {
+            "success": True,
+            "message": "Admin login updated. Use it next time you log in."
+        })
+        return
+
+    # ADMIN CLEAR CHAT
+    if method == "POST" and path == "/api/admin/clear-chat":
+        if not is_authenticated(request):
+            send_json(client, {"success": False}, "401 Unauthorized")
+            return
+        del CHAT_MESSAGES[:]
+        send_json(client, {"success": True, "message": "Chat cleared."})
+        return
+
     # ADMIN MODULE MANAGEMENT - GET
     if method == "GET" and path == "/api/admin/modules":
         if not is_authenticated(request):
@@ -1285,7 +1495,7 @@ def start_server():
         pass
 
     server.bind((HOST, PORT))
-    server.listen(3)
+    server.listen(8)
 
     print("NOVA server running")
     print("Open http://192.168.4.1")
