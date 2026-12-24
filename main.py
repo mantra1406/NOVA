@@ -576,7 +576,17 @@ def list_files():
     return result
 
 
-def stream_download(client, name):
+PREVIEW_TYPES = {
+    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+    "gif": "image/gif", "webp": "image/webp", "bmp": "image/bmp",
+    "svg": "image/svg+xml", "pdf": "application/pdf",
+    "txt": "text/plain", "md": "text/plain", "log": "text/plain",
+    "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg",
+    "mp4": "video/mp4", "webm": "video/webm"
+}
+
+
+def stream_download(client, name, inline=False):
     if not valid_filename(name):
         send_response(client, "400 Bad Request", "Invalid filename")
         return
@@ -586,11 +596,20 @@ def stream_download(client, name):
     try:
         size = os.stat(path)[6]
 
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if inline and ext in PREVIEW_TYPES:
+            content_type = PREVIEW_TYPES[ext]
+            disposition = "inline"
+        else:
+            content_type = "application/octet-stream"
+            disposition = "attachment"
+
         headers = (
             "HTTP/1.1 200 OK\r\n"
-            "Content-Type: application/octet-stream\r\n"
+            "Content-Type: " + content_type + "\r\n"
             "Content-Length: " + str(size) + "\r\n"
-            "Content-Disposition: attachment; filename=\"" + name + "\"\r\n"
+            "Content-Disposition: " + disposition +
+            "; filename=\"" + name + "\"\r\n"
             "Connection: close\r\n\r\n"
         )
 
@@ -1358,7 +1377,7 @@ def handle_request(client, request, ip):
         return
     
         # PROTECT FILE SPACE APIs
-    if path == "/api/files" or path.startswith("/download/"):
+    if path == "/api/files" or path.startswith("/download/") or path.startswith("/preview/"):
         if not MODULES.get("files", False):
             send_json(
                 client,
@@ -1419,6 +1438,12 @@ def handle_request(client, request, ip):
     if method == "GET" and path.startswith("/download/"):
         name = path[len("/download/"):]
         stream_download(client, name)
+        return
+
+    # PUBLIC FILE PREVIEW (inline, correct content type)
+    if method == "GET" and path.startswith("/preview/"):
+        name = path[len("/preview/"):]
+        stream_download(client, name, inline=True)
         return
 
     # ADMIN FILE UPLOAD
