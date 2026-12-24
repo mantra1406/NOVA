@@ -60,6 +60,7 @@
             <span>Chatting as <b id="myName"></b></span>
             <button class="btn ghost" id="changeNameBtn">Change name</button>
         </div>
+        <div id="onlineBar" style="color:#40536e;font-size:14px;margin:4px 0 10px">🟢 Online: ...</div>
         <div id="messages"><div class="empty">No messages yet. Say hello!</div></div>
         <div class="send-row">
             <input type="text" id="textInput" maxlength="300" placeholder="Type a message..." autocomplete="off">
@@ -140,9 +141,14 @@ function addMessage(m) {
 
 async function poll() {
     try {
-        var res = await fetch("/api/chat?since=" + lastId);
+        var res = await fetch("/api/chat?since=" + lastId + "&name=" + encodeURIComponent(myName));
         var data = await res.json();
         if (!data.success) return;
+        if (data.online) {
+            document.getElementById("onlineBar").textContent =
+                "🟢 Online (" + data.online.length + "): " +
+                data.online.join(", ");
+        }
         data.messages.forEach(function (m) {
             addMessage(m);
             if (m.id > lastId) lastId = m.id;

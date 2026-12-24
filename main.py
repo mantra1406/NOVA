@@ -56,6 +56,7 @@ STORAGE_SOURCE = "internal"
 # Community chat + multiplayer rooms live in RAM only:
 # they vanish on reboot, and chat also expires by age below.
 CHAT_MESSAGES = []
+CHAT_PRESENCE = {}  # ip -> {name, last} for online list
 CHAT_NEXT_ID = 1
 CHAT_LAST_POST = {}
 CHAT_MAX_MESSAGES = 100
@@ -82,6 +83,23 @@ MODULES = {
 }
 
 CONFIG_FILE = "/nova_config.json"
+
+
+def url_decode(value):
+    value = value.replace("+", " ")
+    out = ""
+    i = 0
+    while i < len(value):
+        if value[i] == "%" and i + 2 < len(value):
+            try:
+                out += chr(int(value[i + 1:i + 3], 16))
+                i += 3
+                continue
+            except ValueError:
+                pass
+        out += value[i]
+        i += 1
+    return out
 
 
 def load_config():
@@ -428,7 +446,7 @@ def read_request(client):
         for pair in target.split("?", 1)[1].split("&"):
             if "=" in pair:
                 key, value = pair.split("=", 1)
-                query[key] = value
+                query[key] = url_decode(value)
 
     return {
         "method": request_line[0],
@@ -768,8 +786,24 @@ def prune_chat():
         CHAT_MESSAGES.pop(0)
 
 
-def handle_chat_get(client, request):
+def online_names():
+    now = time.ticks_ms()
+    expired = [ip for ip, info in CHAT_PRESENCE.items()
+               if time.ticks_diff(now, info["last"]) > 60000]
+    for ip in expired:
+        del CHAT_PRESENCE[ip]
+    names = []
+    for info in CHAT_PRESENCE.values():
+        if info["name"] not in names:
+            names.append(info["name"])
+    return names
+
+
+def handle_chat_get(client, request, ip):
     prune_chat()
+    name = clean_text(request.get("query", {}).get("name", ""), 20)
+    if name:
+        CHAT_PRESENCE[ip] = {"name": name, "last": time.ticks_ms()}
     try:
         since = int(request.get("query", {}).get("since", "0"))
     except:
@@ -781,7 +815,8 @@ def handle_chat_get(client, request):
     send_json(client, {
         "success": True,
         "messages": messages,
-        "latest": CHAT_NEXT_ID - 1
+        "latest": CHAT_NEXT_ID - 1,
+        "online": online_names()
     })
 
 
@@ -811,6 +846,7 @@ def handle_chat_post(client, request, ip):
         return
 
     CHAT_LAST_POST[ip] = now
+    CHAT_PRESENCE[ip] = {"name": name, "last": now}
     CHAT_MESSAGES.append(
         {"id": CHAT_NEXT_ID, "name": name, "text": text, "at": now})
     CHAT_NEXT_ID += 1
@@ -1396,7 +1432,7 @@ def handle_request(client, request, ip):
                       "403 Forbidden")
             return
         if method == "GET":
-            handle_chat_get(client, request)
+            handle_chat_get(client, request, ip)
             return
         if method == "POST":
             handle_chat_post(client, request, ip)

@@ -6,8 +6,8 @@ const modules = {
         description: "Your personal space for games and interactive experiences.",
         status: "AVAILABLE",
         contentTitle: "Play. Explore. Challenge.",
-        heading: "The NOVA Arcade is coming.",
-        content: "This space will host lightweight games and interactive experiences running directly through your browser.",
+        heading: "Snake, Breakout and multiplayer rooms.",
+        content: "Lightweight games running in your browser, plus Tic-Tac-Toe rooms with friends on NOVA.",
         symbol: "🎮"
     },
 
@@ -16,10 +16,10 @@ const modules = {
         icon: "✦",
         title: "AI Lab",
         description: "Experiment with logic, algorithms and intelligent tools.",
-        status: "COMING SOON",
+        status: "AVAILABLE",
         contentTitle: "Explore artificial intelligence.",
-        heading: "Your AI workspace is being prepared.",
-        content: "Future features will include rule-based assistants, decision-making experiments and lightweight AI demonstrations.",
+        heading: "Ask NOVA anything.",
+        content: "A rule-based assistant for NOVA help, maths, conversions and tools - fully offline.",
         symbol: "✦"
     },
 
@@ -31,7 +31,7 @@ const modules = {
         status: "AVAILABLE",
         contentTitle: "Connect with NOVA.",
         heading: "Your community starts here.",
-        content: "This module will provide local user profiles, communication and community features.",
+        content: "Open chat for everyone on the NOVA network, with an online users list.",
         symbol: "◉"
     },
 
