@@ -30,8 +30,18 @@ PORT = 80
 WWW = "/www"
 UPLOAD_DIR = "/uploads"
 
+# SD card module (SPI). Change these pins if you wired it differently.
+# Default wiring: CS=GPIO5, SCK=GPIO18, MOSI=GPIO23, MISO=GPIO19.
+SD_CS_PIN = 5
+SD_SCK_PIN = 18
+SD_MOSI_PIN = 23
+SD_MISO_PIN = 19
+SD_MOUNT = "/sd"
+SD_UPLOAD_DIR = "/sd/uploads"
+
 SESSION_TIMEOUT = 30 * 60 * 1000
-MAX_UPLOAD_SIZE = 64 * 1024
+MAX_UPLOAD_INTERNAL = 64 * 1024
+MAX_UPLOAD_SD = 2 * 1024 * 1024
 
 sessions = {}
 login_attempts = {}
@@ -39,6 +49,9 @@ login_attempts = {}
 START_TICKS = time.ticks_ms()
 AP = None
 RESTART_REQUESTED = False
+SD_MOUNTED = False
+ACTIVE_UPLOAD_DIR = UPLOAD_DIR
+STORAGE_SOURCE = "internal"
 
 MODULES = {
     "arcade": True,
@@ -87,8 +100,66 @@ def save_config():
 
 # ------------ INITIALIZATION ------------
 
+def mount_sd_card():
+    global SD_MOUNTED, ACTIVE_UPLOAD_DIR, STORAGE_SOURCE
+
+    try:
+        import sdcard
+
+        # Pull-up on MISO helps modules without one on the DO line.
+        machine.Pin(SD_MISO_PIN, machine.Pin.IN, machine.Pin.PULL_UP)
+
+        spi = machine.SPI(
+            2,
+            baudrate=1000000,
+            polarity=0,
+            phase=0,
+            sck=machine.Pin(SD_SCK_PIN),
+            mosi=machine.Pin(SD_MOSI_PIN),
+            miso=machine.Pin(SD_MISO_PIN)
+        )
+        cs = machine.Pin(SD_CS_PIN, machine.Pin.OUT, value=1)
+
+        # Two attempts at a breadboard-friendly speed: some cards
+        # need a second init after power-up before they answer.
+        sd = None
+        last_error = None
+        for attempt in range(2):
+            try:
+                sd = sdcard.SDCard(spi, cs, baudrate=1000000)
+                break
+            except Exception as error:
+                last_error = error
+                time.sleep_ms(250)
+
+        if sd is None:
+            raise last_error
+
+        try:
+            os.mount(os.VfsFat(sd), SD_MOUNT)
+        except OSError:
+            # Already mounted (soft reboot in Thonny) is fine if
+            # the mount point is actually readable.
+            os.listdir(SD_MOUNT)
+
+        SD_MOUNTED = True
+        ACTIVE_UPLOAD_DIR = SD_UPLOAD_DIR
+        STORAGE_SOURCE = "sd"
+        print("SD card mounted at", SD_MOUNT)
+
+    except Exception as error:
+        SD_MOUNTED = False
+        ACTIVE_UPLOAD_DIR = UPLOAD_DIR
+        STORAGE_SOURCE = "internal"
+        print("SD card not mounted, using internal flash:", error)
+
+
+def max_upload_size():
+    return MAX_UPLOAD_SD if SD_MOUNTED else MAX_UPLOAD_INTERNAL
+
+
 def make_directories():
-    for folder in (UPLOAD_DIR,):
+    for folder in (ACTIVE_UPLOAD_DIR,):
         try:
             os.mkdir(folder)
         except OSError:
@@ -125,7 +196,7 @@ def uptime_ms():
 
 def storage_info():
     try:
-        stats = os.statvfs("/")
+        stats = os.statvfs(SD_MOUNT if SD_MOUNTED else "/")
         block_size = stats[0]
         total = block_size * stats[2]
         free = block_size * stats[3]
@@ -187,6 +258,9 @@ def system_info(admin=False):
         "storage_total": storage_total,
         "storage_free": storage_free,
         "storage_used": storage_used,
+        "storage_source": STORAGE_SOURCE,
+        "sd_mounted": SD_MOUNTED,
+        "max_upload": max_upload_size(),
         "clients": len(clients)
     }
 
@@ -405,11 +479,11 @@ def list_files():
     result = []
 
     try:
-        for name in os.listdir(UPLOAD_DIR):
+        for name in os.listdir(ACTIVE_UPLOAD_DIR):
             if not valid_filename(name):
                 continue
 
-            path = UPLOAD_DIR + "/" + name
+            path = ACTIVE_UPLOAD_DIR + "/" + name
 
             try:
                 info = os.stat(path)
@@ -431,7 +505,7 @@ def stream_download(client, name):
         send_response(client, "400 Bad Request", "Invalid filename")
         return
 
-    path = UPLOAD_DIR + "/" + name
+    path = ACTIVE_UPLOAD_DIR + "/" + name
 
     try:
         size = os.stat(path)[6]
@@ -460,10 +534,21 @@ def stream_download(client, name):
 def stream_upload(client, request):
     length = request["content_length"]
 
-    if length <= 0 or length > MAX_UPLOAD_SIZE:
+    limit = max_upload_size()
+
+    if length <= 0 or length > limit:
+        if limit >= 1024 * 1024:
+            limit_text = str(limit // (1024 * 1024)) + " MB"
+        else:
+            limit_text = str(limit // 1024) + " KB"
+
         send_json(
             client,
-            {"success": False, "message": "File must be between 1 byte and 64 KB."},
+            {
+                "success": False,
+                "message": "File must be between 1 byte and "
+                           + limit_text + "."
+            },
             "413 Payload Too Large"
         )
         return
@@ -483,7 +568,7 @@ def stream_upload(client, request):
         )
         return
 
-    path = UPLOAD_DIR + "/" + name
+    path = ACTIVE_UPLOAD_DIR + "/" + name
     received = 0
 
     try:
@@ -797,7 +882,7 @@ def handle_request(client, request, ip):
             if not valid_filename(name):
                 raise ValueError("Invalid filename")
 
-            os.remove(UPLOAD_DIR + "/" + name)
+            os.remove(ACTIVE_UPLOAD_DIR + "/" + name)
 
             send_json(client, {
                 "success": True,
@@ -883,6 +968,7 @@ def start_server():
 
 
 def main():
+    mount_sd_card()
     make_directories()
     load_config()
     start_wifi()

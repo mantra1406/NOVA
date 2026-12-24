@@ -142,7 +142,10 @@
         if (bytes < 1024 * 1024) {
             return (bytes / 1024).toFixed(1) + " KB";
         }
-        return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+        if (bytes < 1024 * 1024 * 1024) {
+            return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+        }
+        return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
     }
 
     function formatUptime(ms) {
@@ -190,7 +193,8 @@
                 document.getElementById("storageDetail").textContent =
                     formatBytes(data.storage_used) + " used · " +
                     formatBytes(data.storage_free) + " free of " +
-                    formatBytes(data.storage_total);
+                    formatBytes(data.storage_total) +
+                    (data.sd_mounted ? " · SD card" : " · internal");
                 document.getElementById("storageFill").style.width =
                     percent + "%";
             } else {

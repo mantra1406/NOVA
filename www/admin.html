@@ -195,7 +195,7 @@
                     </div>
 
                     <div class="dashboard-card">
-                        Storage Free
+                        <span id="storageLabel">Storage Free</span>
                         <strong id="storageValue">--</strong>
                     </div>
 
@@ -242,7 +242,7 @@
                 </button>
 
                 <p id="uploadMessage" class="admin-message"></p>
-                <small>Maximum file size: 64 KB per file.</small>
+                <small id="uploadLimitText">Maximum file size: 64 KB per file.</small>
             </div>
 
             <!-- FILE LIST -->
@@ -368,8 +368,29 @@
                     data.storage_free === null ||
                     data.storage_free === undefined
                         ? "--"
-                        : (data.storage_free / (1024 * 1024))
-                            .toFixed(2) + " MB";
+                        : data.storage_free >= 1024 * 1024 * 1024
+                            ? (data.storage_free /
+                                (1024 * 1024 * 1024)).toFixed(2) + " GB"
+                            : (data.storage_free / (1024 * 1024))
+                                .toFixed(2) + " MB";
+
+                document.getElementById("storageLabel").textContent =
+                    data.sd_mounted
+                        ? "SD Card Storage Free"
+                        : "Storage Free (internal)";
+
+                if (data.max_upload) {
+                    window.novaMaxUpload = data.max_upload;
+                    document.getElementById("uploadLimitText")
+                        .textContent =
+                        "Maximum file size: " +
+                        (data.max_upload >= 1024 * 1024
+                            ? (data.max_upload / (1024 * 1024)) + " MB"
+                            : (data.max_upload / 1024) + " KB") +
+                        " per file" +
+                        (data.sd_mounted
+                            ? " (stored on SD card)." : ".");
+                }
 
                 const cpu = data.cpu_freq_mhz
                     ? data.cpu_freq_mhz + " MHz" : "--";
@@ -498,9 +519,13 @@
 
                 const file = input.files[0];
 
-                if (file.size === 0 || file.size > 64 * 1024) {
+                const maxUpload = window.novaMaxUpload || 64 * 1024;
+                if (file.size === 0 || file.size > maxUpload) {
                     message.textContent =
-                        "Choose a file between 1 byte and 64 KB.";
+                        "Choose a file between 1 byte and " +
+                        (maxUpload >= 1024 * 1024
+                            ? (maxUpload / (1024 * 1024)) + " MB."
+                            : (maxUpload / 1024) + " KB.");
                     return;
                 }
 
