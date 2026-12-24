@@ -6,6 +6,7 @@ import os
 import json
 import binascii
 import machine
+import select
 
 try:
     import esp
@@ -249,13 +250,16 @@ def make_directories():
 def start_wifi():
     global AP
 
+    gc.collect()
+    print("Free heap before Wi-Fi:", gc.mem_free())
     ap = network.WLAN(network.AP_IF)
     AP = ap
-    ap.active(False)
-    time.sleep(1)
-    ap.active(True)
+    # Do NOT active(False) first: on soft reboot that deinit
+    # path can fail with WiFi Out of Memory (rx buffers).
+    if not ap.active():
+        ap.active(True)
     try:
-        ap.config(max_clients=10)
+        ap.config(max_clients=6)
     except Exception:
         pass
 
@@ -1566,7 +1570,17 @@ def start_server():
 
         try:
             client, address = server.accept()
-            client.settimeout(10)
+            client.settimeout(5)
+
+            # Browsers open idle preconnect sockets. If no request
+            # bytes arrive quickly, drop it instead of blocking
+            # every other user behind an empty connection.
+            poller = select.poll()
+            poller.register(client, select.POLLIN)
+            if not poller.poll(1500):
+                client.close()
+                client = None
+                continue
 
             request = read_request(client)
 
@@ -1592,10 +1606,12 @@ def start_server():
 
 
 def main():
+    load_config()
+    gc.collect()
+    start_wifi()
     mount_sd_card()
     make_directories()
-    load_config()
-    start_wifi()
+    gc.collect()
     start_server()
 
 
