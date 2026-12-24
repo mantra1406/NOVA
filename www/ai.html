@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA AI Lab</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.ai-wrap{width:92%;max-width:720px;margin:35px auto 60px}
+.ai-wrap h1{margin:8px 0 4px;color:#203653;text-align:center}
+.ai-wrap .sub{color:#687993;text-align:center;margin:0 0 20px}
+.panel{background:rgba(255,255,255,.88);border:1px solid #dce8f8;border-radius:18px;padding:22px;box-shadow:0 12px 40px rgba(35,80,140,.08)}
+#messages{height:54vh;min-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 12px}
+.msg{max-width:85%;padding:10px 14px;border-radius:16px;background:#eef4fd;color:#203653;align-self:flex-start;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.45}
+.msg.mine{background:#3978e5;color:#fff;align-self:flex-end}
+.msg .who{display:block;font-size:12px;font-weight:bold;opacity:.75;margin-bottom:3px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.chip{border:1px solid #cfdef3;background:#fff;color:#3978e5;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:bold;cursor:pointer}
+.chip:active{background:#eef4fd}
+.send-row{display:flex;gap:10px}
+.send-row input{flex:1;padding:13px 15px;border:1px solid #cfdef3;border-radius:12px;font-size:16px;box-sizing:border-box;min-width:0}
+.btn{border:0;border-radius:12px;background:#3978e5;color:#fff;font-weight:bold;padding:13px 22px;cursor:pointer;font-size:15px}
+.btn:active{background:#2b62c4}
+.note{font-size:13px;color:#687993;text-align:center;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+<header class="navbar">
+    <a href="/" class="brand">NOVA<span>.</span></a>
+    <nav class="top-links">
+        <a href="/arcade">Arcade</a>
+        <a href="/ai">AI Lab</a>
+        <a href="/community">Community</a>
+        <a href="/network">Network</a>
+        <a href="/files">Files</a>
+        <a href="/system">System</a>
+    </nav>
+    <div class="live-status"><span class="status-dot"></span> ONLINE</div>
+</header>
+
+<main class="ai-wrap">
+    <div class="eyebrow" style="text-align:center">MODULE 02 · AI LAB</div>
+    <h1>AI Lab Assistant</h1>
+    <p class="sub">Ask about NOVA, calculate, convert units, or generate a password. Runs fully in your browser — no internet, no load on the ESP32.</p>
+
+    <section class="panel">
+        <div class="chips" id="chips"></div>
+        <div id="messages"></div>
+        <div class="send-row">
+            <input type="text" id="textInput" maxlength="300" placeholder="Ask NOVA anything..." autocomplete="off">
+            <button class="btn" id="sendBtn">Ask</button>
+        </div>
+    </section>
+    <p class="note">Honest note: this is a rule-based assistant built into NOVA, not a cloud AI. It knows NOVA inside out and handles tools like maths and conversions instantly, offline.</p>
+</main>
+
+<footer class="footer">
+    <div class="footer-main">
+        <a href="/" class="brand">NOVA<span>.</span></a>
+        <span>YOUR UNIVERSE. YOUR RULES.</span>
+    </div>
+    <div class="footer-bottom">
+        <span>© 2026 NOVA 2.0</span>
+        <a href="/admin" class="admin-link">⚙ Admin Login</a>
+        <span>DEVELOPED BY <strong>JOYSAD</strong></span>
+    </div>
+</footer>
+
+<script>
+"use strict";
+/* ===== NOVA AI Lab brain (pure logic, no server calls) ===== */
+var JOKES = [
+  "Why do programmers prefer dark mode? Because light attracts bugs.",
+  "I told my ESP32 a joke about UDP. I'm not sure it got it, and it never will confirm.",
+  "There are only 10 types of people: those who understand binary and those who don't.",
+  "Why did the Wi-Fi break up with the router? Too many connections, not enough commitment."
+];
+var FACTS = [
+  "Your ESP32 can host up to 10 Wi-Fi clients at once — that's a hard chip limit.",
+  "NOVA's Community chat lives only in RAM, so a restart wipes it clean.",
+  "Snake and Breakout run entirely in your browser, so the ESP32 stays free for everyone else.",
+  "A 32GB SD card gives NOVA roughly 29.7GB of usable File Space."
+];
+var pick = 0;
+function nextOf(list) { return list[(pick++) % list.length]; }
+
+function calcExpr(src) {
+  var s = src.replace(/\s+/g, "").replace(/x/gi, "*").replace(/÷/g, "/");
+  var i = 0;
+  function peek() { return s[i]; }
+  function parseExpr() {
+    var v = parseTerm();
+    while (peek() === "+" || peek() === "-") {
+      var op = s[i++]; var r = parseTerm();
+      v = op === "+" ? v + r : v - r;
+    }
+    return v;
+  }
+  function parseTerm() {
+    var v = parseFactor();
+    while (peek() === "*" || peek() === "/" || peek() === "%") {
+      var op = s[i++]; var r = parseFactor();
+      if ((op === "/" || op === "%") && r === 0) throw new Error("div0");
+      v = op === "*" ? v * r : op === "/" ? v / r : v % r;
+    }
+    return v;
+  }
+  function parseFactor() {
+    var v = parseAtom();
+    if (peek() === "^") { i++; v = Math.pow(v, parseFactor()); }
+    return v;
+  }
+  function parseAtom() {
+    if (peek() === "-") { i++; return -parseAtom(); }
+    if (peek() === "+") { i++; return parseAtom(); }
+    if (s.substr(i, 4) === "sqrt") {
+      i += 4;
+      if (peek() !== "(") throw new Error("bad");
+      i++; var inner = parseExpr();
+      if (peek() !== ")") throw new Error("bad");
+      i++; return Math.sqrt(inner);
+    }
+    if (s.substr(i, 2) === "pi") { i += 2; return Math.PI; }
+    if (peek() === "(") {
+      i++; var v = parseExpr();
+      if (peek() !== ")") throw new Error("bad");
+      i++; return v;
+    }
+    var m = /^[0-9]*\.?[0-9]+/.exec(s.slice(i));
+    if (!m) throw new Error("bad");
+    i += m[0].length;
+    return parseFloat(m[0]);
+  }
+  var out = parseExpr();
+  if (i !== s.length) throw new Error("bad");
+  return out;
+}
+
+var UNITS = {
+  "km>mile": 0.621371, "mile>km": 1.60934,
+  "m>ft": 3.28084, "ft>m": 0.3048,
+  "cm>inch": 0.393701, "inch>cm": 2.54,
+  "kg>lb": 2.20462, "lb>kg": 0.453592,
+  "g>oz": 0.035274, "oz>g": 28.3495,
+  "liter>gallon": 0.264172, "gallon>liter": 3.78541,
+  "mb>gb": 0.0009765625, "gb>mb": 1024,
+  "hour>minute": 60, "minute>hour": 1 / 60,
+  "minute>second": 60, "second>minute": 1 / 60
+};
+function normUnit(u) {
+  u = u.toLowerCase().replace(/s$/, "");
+  var alias = { "miles": "mile", "mi": "mile", "kilometer": "km", "kilometre": "km",
+    "meter": "m", "metre": "m", "feet": "ft", "foot": "ft", "centimeter": "cm",
+    "centimetre": "cm", "in": "inch", "kilogram": "kg", "pound": "lb", "lbs": "lb",
+    "gram": "g", "ounce": "oz", "litre": "liter", "l": "liter", "gal": "gallon",
+    "hr": "hour", "min": "minute", "sec": "second" };
+  return alias[u] || u;
+}
+function convertUnits(value, from, to) {
+  from = normUnit(from); to = normUnit(to);
+  if ((from === "c" || from === "celsius") && (to === "f" || to === "fahrenheit"))
+    return value * 9 / 5 + 32;
+  if ((from === "f" || from === "fahrenheit") && (to === "c" || to === "celsius"))
+    return (value - 32) * 5 / 9;
+  var k = from + ">" + to;
+  if (!(k in UNITS)) return null;
+  return value * UNITS[k];
+}
+
+function makePassword(len) {
+  var chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
+  var out = "";
+  var buf = new Uint32Array(len);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(buf);
+  else for (var j = 0; j < len; j++) buf[j] = Math.floor(Math.random() * 4294967296);
+  for (var k = 0; k < len; k++) out += chars[buf[k] % chars.length];
+  return out;
+}
+
+function fmt(n) {
+  if (!isFinite(n)) return String(n);
+  return String(Math.round(n * 1000000) / 1000000);
+}
+
+function novaAnswer(raw, name) {
+  var text = raw.trim();
+  var q = text.toLowerCase();
+  var m;
+
+  if (!q) return "Ask me something — try \"help\" to see what I can do.";
+  if (/^(hi|hello|hey|namaste)\b/.test(q))
+    return "Hello" + (name ? " " + name : "") + "! I'm the NOVA AI Lab assistant. Ask me about NOVA's modules, or try \"calc 45*12\", \"convert 5 km to miles\", or \"generate password\".";
+  if (q === "help" || q.indexOf("what can you do") >= 0)
+    return "Here's what I can do, fully offline:\n• Explain NOVA: \"what is nova\", \"how do I join\", \"how many people can connect\"\n• Maths: \"calc 45*12+3\", \"sqrt(144)\", \"2^10\"\n• Convert: \"convert 5 km to miles\", \"convert 30 c to f\"\n• Tools: \"generate password\", \"flip a coin\", \"roll dice\", \"random 1 to 100\"\n• Text: \"count words: your text\", \"reverse: your text\"\n• Fun: \"tell me a joke\", \"give me a fact\"\n• \"my name is ...\" and I'll remember it on this device.";
+  if ((m = q.match(/^my name is ([a-z ]{1,20})$/)))
+    return { setName: m[1].trim().replace(/\b\w/g, function (c) { return c.toUpperCase(); }) };
+  if (q.indexOf("my name") >= 0)
+    return name ? "You're " + name + " — same name Community chat uses on this device." :
+      "You haven't told me yet. Say \"my name is ...\" and I'll remember it here and in Community chat.";
+  if (q.indexOf("who are you") >= 0 || q.indexOf("your name") >= 0)
+    return "I'm the AI Lab assistant inside NOVA 2.0 — a rule-based helper that runs in your browser. No cloud, no internet: the ESP32 hotspot is my whole universe.";
+  if (q.indexOf("what is nova") >= 0 || q === "nova")
+    return "NOVA 2.0 is a standalone platform hosted by an ESP32. It creates its own Wi-Fi hotspot and serves this whole site from 192.168.4.1 — Arcade games, Community chat, File Space on a 32GB SD card, Network info and System Monitor, all offline.";
+  if (q.indexOf("module") >= 0 || q.indexOf("features") >= 0)
+    return "NOVA has 6 modules:\n01 Arcade — Snake, Breakout, multiplayer Tic-Tac-Toe rooms\n02 AI Lab — that's me\n03 Community — open chat, auto-deletes after 1 hour\n04 Network — Wi-Fi info and how to join\n05 File Space — download shared files\n06 System — live ESP32 status";
+  if (q.indexOf("how many") < 0 && (q.indexOf("join") >= 0 || (q.indexOf("connect") >= 0 && q.indexOf("how") >= 0)))
+    return "To join NOVA: connect to the NOVA Wi-Fi hotspot, then open http://192.168.4.1 in your browser. No internet needed — the ESP32 serves everything itself.";
+  if (q.indexOf("how many") >= 0 && (q.indexOf("people") >= 0 || q.indexOf("device") >= 0 || q.indexOf("connect") >= 0 || q.indexOf("join") >= 0))
+    return "Up to 10 devices can stay connected to NOVA's Wi-Fi at once — that's the ESP32's hard limit. Around 6–8 actively chatting and playing stays comfortable; heavy downloads queue up because NOVA serves one request at a time.";
+  if (q.indexOf("password") >= 0 && (q.indexOf("wifi") >= 0 || q.indexOf("wi-fi") >= 0 || q.indexOf("change") >= 0))
+    return "Only the admin can change the Wi-Fi name and password: Admin Login → Wi-Fi Settings. It applies after Restart ESP32. Forgot it? Delete /nova_config.json in Thonny to reset to defaults.";
+  if ((m = q.match(/(?:generate|create|make)(?: a)? password(?: of)? ?(\d+)?/)) || q === "password")
+    return "Here's a strong password:\n" + makePassword(m && m[1] ? Math.min(64, Math.max(8, parseInt(m[1], 10))) : 16) +
+      "\nTap \"generate password\" again for a different one. It's created on your device and never sent anywhere.";
+  if (q.indexOf("chat") >= 0)
+    return "Community chat is at /community. Enter your name once, then everyone on the NOVA Wi-Fi shares one open room. Messages auto-delete after 1 hour, only the latest 100 are kept, and everything clears when NOVA restarts.";
+  if (q.indexOf("game") >= 0 || q.indexOf("arcade") >= 0 || q.indexOf("multiplayer") >= 0 || q.indexOf("room") >= 0)
+    return "Arcade has Snake and Breakout (solo, run in your browser) plus multiplayer Tic-Tac-Toe: one person creates a room and gets a 4-digit code, a friend joins with that code from their phone. Rooms auto-delete after 30 minutes idle.";
+  if (q.indexOf("file") >= 0 || q.indexOf("sd") >= 0 || q.indexOf("storage") >= 0 || q.indexOf("upload") >= 0)
+    return "File Space (/files) shares files stored on the 32GB SD card — about 29.7GB usable, uploads up to 2MB each. Only the admin can upload or delete; everyone on NOVA can download.";
+  if (q.indexOf("admin") >= 0)
+    return "Admin Login is in the footer. The admin controls module on/off toggles, Wi-Fi settings, blocking network users, file uploads and restarting the ESP32.";
+  if (q.indexOf("block") >= 0 || q.indexOf("remove") >= 0 && q.indexOf("user") >= 0)
+    return "Admin → Network Users lists every device that opened NOVA, with Block/Unblock. Blocked devices get \"removed by admin\" on all NOVA pages. To fully remove someone from Wi-Fi too, also change the Wi-Fi password.";
+  if (q.indexOf("restart") >= 0 || q.indexOf("reboot") >= 0)
+    return "Admin can restart the ESP32 from the dashboard. A restart clears Community chat and multiplayer rooms, and applies any new Wi-Fi settings.";
+  if (q.indexOf("system") >= 0 || q.indexOf("status") >= 0 || q.indexOf("uptime") >= 0)
+    return "The System module (/system) shows live ESP32 status: memory, uptime, SD card free space and connected devices.";
+  if (q.indexOf("joke") >= 0) return nextOf(JOKES);
+  if (q.indexOf("fact") >= 0) return nextOf(FACTS);
+  if (q.indexOf("coin") >= 0) return "🪙 " + (Math.random() < 0.5 ? "Heads" : "Tails") + "!";
+  if (q.indexOf("dice") >= 0 || q.indexOf("die") >= 0)
+    return "🎲 You rolled a " + (1 + Math.floor(Math.random() * 6)) + ".";
+  if ((m = q.match(/random(?: number)?(?: between| from)? (\d+) (?:to|and|-) (\d+)/))) {
+    var lo = parseInt(m[1], 10), hi = parseInt(m[2], 10);
+    if (hi < lo) { var t = lo; lo = hi; hi = t; }
+    return "🎲 Random number between " + lo + " and " + hi + ": " + (lo + Math.floor(Math.random() * (hi - lo + 1)));
+  }
+  if (q.indexOf("time") >= 0 || q.indexOf("date") >= 0 || q.indexOf("today") >= 0)
+    return "Your device says it's " + new Date().toLocaleString() + ". (The ESP32 has no clock of its own, so I borrow yours.)";
+  if ((m = text.match(/^count words:\s*(.+)$/i))) {
+    var words = m[1].trim().split(/\s+/).filter(Boolean).length;
+    return "That text has " + words + " word" + (words === 1 ? "" : "s") + " and " + m[1].length + " characters.";
+  }
+  if ((m = text.match(/^reverse:\s*(.+)$/i)))
+    return m[1].split("").reverse().join("");
+  if ((m = q.match(/convert (-?[\d.]+)\s*([a-z]+) (?:to|in) ([a-z]+)/))) {
+    var v = parseFloat(m[1]);
+    var r = convertUnits(v, m[2], m[3]);
+    if (r === null)
+      return "I can't convert " + m[2] + " to " + m[3] + " yet. I know km/miles, m/ft, cm/inch, kg/lb, g/oz, liters/gallons, MB/GB, hours/minutes/seconds and °C/°F.";
+    return fmt(v) + " " + m[2] + " = " + fmt(r) + " " + m[3];
+  }
+  var expr = q.replace(/^(calc|calculate|what is|what's|solve)\s+/, "").replace(/\?$/, "");
+  if (/^[-+0-9().\s*/%^x÷sqrtpi]+$/.test(expr) && /[0-9]/.test(expr) &&
+      (/[+\-*/%^x÷]/.test(expr) || expr.indexOf("sqrt") >= 0)) {
+    try { return expr.replace(/\s+/g, " ") + " = " + fmt(calcExpr(expr)); }
+    catch (e) {
+      return e.message === "div0" ? "Division by zero — even NOVA can't do that one." :
+        "That maths didn't parse. Try \"calc 45*12+3\" or \"sqrt(144)\".";
+    }
+  }
+  if (q.indexOf("thank") >= 0) return "Anytime" + (name ? ", " + name : "") + ". That's what the AI Lab is for.";
+  if (/^(bye|goodbye)/.test(q)) return "Bye! NOVA will be right here at 192.168.4.1 whenever you reconnect.";
+  return "I don't know that one yet — I'm rule-based, so I only answer what I was taught. Try \"help\", ask about NOVA's modules, or give me maths like \"calc 128/4\".";
+}
+/* ===== end brain ===== */
+
+var messagesEl = document.getElementById("messages");
+var textInput = document.getElementById("textInput");
+var myName = "";
+try { myName = localStorage.getItem("nova_name") || ""; } catch (e) {}
+
+function addMsg(who, text, mine) {
+  var div = document.createElement("div");
+  div.className = "msg" + (mine ? " mine" : "");
+  var w = document.createElement("span");
+  w.className = "who";
+  w.textContent = who;
+  div.appendChild(w);
+  div.appendChild(document.createTextNode(text));
+  messagesEl.appendChild(div);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function ask(raw) {
+  var text = raw.trim();
+  if (!text) return;
+  addMsg(myName || "You", text, true);
+  textInput.value = "";
+  var reply = novaAnswer(text, myName);
+  if (reply && typeof reply === "object" && reply.setName) {
+    myName = reply.setName;
+    try { localStorage.setItem("nova_name", myName); } catch (e) {}
+    reply = "Nice to meet you, " + myName + "! I've saved your name on this device — Community chat will use it too.";
+  }
+  setTimeout(function () { addMsg("NOVA AI", reply, false); }, 250);
+}
+
+document.getElementById("sendBtn").addEventListener("click", function () { ask(textInput.value); });
+textInput.addEventListener("keydown", function (e) { if (e.key === "Enter") ask(textInput.value); });
+
+var SUGGESTIONS = ["What is NOVA?", "calc 45*12+3", "convert 5 km to miles",
+  "generate password", "How many people can connect?", "tell me a joke"];
+var chipsEl = document.getElementById("chips");
+SUGGESTIONS.forEach(function (s) {
+  var b = document.createElement("button");
+  b.className = "chip";
+  b.textContent = s;
+  b.addEventListener("click", function () { ask(s); });
+  chipsEl.appendChild(b);
+});
+
+addMsg("NOVA AI", "Hello" + (myName ? " " + myName : "") +
+  "! I'm the AI Lab assistant. Ask me about NOVA, or tap a suggestion below. Type \"help\" for everything I can do.", false);
+textInput.focus();
+</script>
+</body>
+</html>

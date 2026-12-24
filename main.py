@@ -1059,7 +1059,7 @@ def handle_request(client, request, ip):
         "/arcade/snake": ("snake.html", "text/html"),
         "/arcade/breakout": ("breakout.html", "text/html"),
         "/arcade/multiplayer": ("multiplayer.html", "text/html"),
-        "/ai": ("module.html", "text/html"),
+        "/ai": ("ai.html", "text/html"),
         "/community": ("community.html", "text/html"),
         "/network": ("network.html", "text/html"),
         "/system": ("system.html", "text/html"),
