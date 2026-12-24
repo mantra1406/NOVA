@@ -4,7 +4,7 @@ const modules = {
         icon: "🎮",
         title: "NOVA Arcade",
         description: "Your personal space for games and interactive experiences.",
-        status: "COMING SOON",
+        status: "AVAILABLE",
         contentTitle: "Play. Explore. Challenge.",
         heading: "The NOVA Arcade is coming.",
         content: "This space will host lightweight games and interactive experiences running directly through your browser.",

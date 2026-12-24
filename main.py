@@ -561,6 +561,8 @@ def handle_request(client, request, ip):
     # Check whether a public module is enabled
     module_paths = {
         "/arcade": "arcade",
+        "/arcade/snake": "arcade",
+        "/arcade/breakout": "arcade",
         "/ai": "ai",
         "/community": "community",
         "/network": "network",
@@ -583,6 +585,8 @@ def handle_request(client, request, ip):
         "/": ("index.html", "text/html"),
         "/index.html": ("index.html", "text/html"),
         "/arcade": ("arcade.html", "text/html"),
+        "/arcade/snake": ("snake.html", "text/html"),
+        "/arcade/breakout": ("breakout.html", "text/html"),
         "/ai": ("module.html", "text/html"),
         "/community": ("module.html", "text/html"),
         "/network": ("module.html", "text/html"),

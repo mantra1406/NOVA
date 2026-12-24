@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA Arcade | Breakout</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.arcade-wrap{width:92%;max-width:560px;margin:35px auto 60px;text-align:center}
+.arcade-wrap h1{margin:8px 0 4px;color:#203653}
+.arcade-wrap p{color:#687993;margin:0 0 18px}
+.scorebar{display:flex;justify-content:space-between;max-width:440px;margin:0 auto 12px;font-weight:bold;color:#203653;gap:8px}
+.scorebar span{background:#fff;border:1px solid #e2eafa;border-radius:12px;padding:8px 14px}
+#board{width:min(92vw,440px);height:auto;background:#16263f;border-radius:18px;box-shadow:0 18px 40px rgba(32,54,83,.25);touch-action:none}
+.controls{margin-top:16px;display:flex;gap:10px;justify-content:center}
+.controls button{border:0;border-radius:12px;background:#3978e5;color:#fff;font-weight:bold;padding:12px 22px;cursor:pointer;font-size:15px}
+.controls button:active{background:#2b62c4}
+#msg{min-height:22px;margin-top:12px;font-weight:bold;color:#3978e5}
+.hint{font-size:13px}
+</style>
+</head>
+<body>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+<header class="navbar">
+    <a href="/" class="brand">NOVA<span>.</span></a>
+    <nav class="top-links">
+        <a href="/arcade">Arcade</a>
+        <a href="/ai">AI Lab</a>
+        <a href="/community">Community</a>
+        <a href="/network">Network</a>
+        <a href="/files">Files</a>
+        <a href="/system">System</a>
+    </nav>
+    <div class="live-status"><span class="status-dot"></span> ONLINE</div>
+</header>
+
+<main class="arcade-wrap">
+    <p><a href="/arcade">← All games</a></p>
+    <div class="eyebrow">NOVA ARCADE · GAME 02</div>
+    <h1>Breakout</h1>
+    <p>Clear every brick. Don't let the ball past your paddle — you have 3 lives.</p>
+    <div class="scorebar">
+        <span>SCORE <b id="score">0</b></span>
+        <span>LIVES <b id="lives">3</b></span>
+        <span>LEVEL <b id="level">1</b></span>
+        <span>BEST <b id="best">0</b></span>
+    </div>
+    <canvas id="board" width="440" height="520"></canvas>
+    <div id="msg">Press Start, then move with mouse, touch, or ← → keys.</div>
+    <div class="controls">
+        <button id="startBtn">▶ Start</button>
+        <button id="pauseBtn">⏸ Pause</button>
+    </div>
+    <p class="hint">Runs entirely on your device — the ESP32 serves this page once and does no work while you play, so other NOVA pages stay responsive.</p>
+</main>
+
+<footer class="footer">
+    <div class="footer-main">
+        <a href="/" class="brand">NOVA<span>.</span></a>
+        <span>YOUR UNIVERSE. YOUR RULES.</span>
+    </div>
+    <div class="footer-bottom">
+        <span>© 2026 NOVA 2.0</span>
+        <a href="/admin" class="admin-link">⚙ Admin Login</a>
+        <span>DEVELOPED BY <strong>JOYSAD</strong></span>
+    </div>
+</footer>
+
+<script>
+"use strict";
+var W = 440, H = 520;
+var canvas = document.getElementById("board");
+var ctx = canvas.getContext("2d");
+var scoreEl = document.getElementById("score");
+var livesEl = document.getElementById("lives");
+var levelEl = document.getElementById("level");
+var bestEl = document.getElementById("best");
+var msgEl = document.getElementById("msg");
+var startBtn = document.getElementById("startBtn");
+var pauseBtn = document.getElementById("pauseBtn");
+
+var ROWS = 5, COLS = 8, BRICK_W = 48, BRICK_H = 18, GAP = 4;
+var OFFSET_X = (W - (COLS * BRICK_W + (COLS - 1) * GAP)) / 2;
+var OFFSET_Y = 52;
+var COLORS = ["#e5534b", "#e58a3c", "#e5c53c", "#57ab5a", "#3978e5"];
+
+var paddle, ball, bricks, score, lives, level;
+var running = false, paused = false, over = true, raf = null, lastTime = 0;
+var keys = {};
+var best = 0;
+try { best = parseInt(localStorage.getItem("nova_breakout_best") || "0", 10) || 0; } catch (e) {}
+bestEl.textContent = best;
+
+function makeBricks() {
+    bricks = [];
+    for (var r = 0; r < ROWS; r++) {
+        for (var c = 0; c < COLS; c++) {
+            bricks.push({
+                x: OFFSET_X + c * (BRICK_W + GAP),
+                y: OFFSET_Y + r * (BRICK_H + GAP),
+                alive: true,
+                color: COLORS[r]
+            });
+        }
+    }
+}
+
+function resetBall() {
+    ball = { x: W / 2, y: H - 60, r: 7, vx: 0, vy: 0 };
+    var speed = 4.2 + (level - 1) * 0.7;
+    var angle = -Math.PI / 2 + (Math.random() * 0.7 - 0.35);
+    ball.vx = speed * Math.cos(angle);
+    ball.vy = speed * Math.sin(angle);
+}
+
+function resetGame() {
+    score = 0; lives = 3; level = 1;
+    paddle = { x: W / 2 - 40, y: H - 28, w: 80, h: 12 };
+    makeBricks();
+    resetBall();
+    updateBar();
+}
+
+function updateBar() {
+    scoreEl.textContent = score;
+    livesEl.textContent = lives;
+    levelEl.textContent = level;
+    if (score > best) {
+        best = score;
+        bestEl.textContent = best;
+        try { localStorage.setItem("nova_breakout_best", String(best)); } catch (e) {}
+    }
+}
+
+function draw() {
+    ctx.fillStyle = "#16263f";
+    ctx.fillRect(0, 0, W, H);
+    bricks.forEach(function (b) {
+        if (!b.alive) return;
+        ctx.fillStyle = b.color;
+        ctx.fillRect(b.x, b.y, BRICK_W, BRICK_H);
+    });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffd75e";
+    ctx.fill();
+}
+
+function step(scale) {
+    if (keys.left) paddle.x -= 7 * scale;
+    if (keys.right) paddle.x += 7 * scale;
+    paddle.x = Math.max(0, Math.min(W - paddle.w, paddle.x));
+
+    var prevX = ball.x, prevY = ball.y;
+    ball.x += ball.vx * scale;
+    ball.y += ball.vy * scale;
+
+    if (ball.x < ball.r) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); }
+    if (ball.x > W - ball.r) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx); }
+    if (ball.y < ball.r) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); }
+
+    // Paddle bounce: angle depends on where the ball lands.
+    if (ball.vy > 0 &&
+        ball.y + ball.r >= paddle.y && prevY + ball.r <= paddle.y + 4 &&
+        ball.x >= paddle.x && ball.x <= paddle.x + paddle.w) {
+        var hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+        var speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+        var angle = -Math.PI / 2 + hit * 1.05;
+        ball.vx = speed * Math.cos(angle);
+        ball.vy = speed * Math.sin(angle);
+        ball.y = paddle.y - ball.r;
+    }
+
+    // Brick collision.
+    for (var i = 0; i < bricks.length; i++) {
+        var b = bricks[i];
+        if (!b.alive) continue;
+        if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + BRICK_W &&
+            ball.y + ball.r > b.y && ball.y - ball.r < b.y + BRICK_H) {
+            b.alive = false;
+            score += 10;
+            var wasAbove = prevY + ball.r <= b.y;
+            var wasBelow = prevY - ball.r >= b.y + BRICK_H;
+            if (wasAbove || wasBelow) ball.vy = -ball.vy;
+            else ball.vx = -ball.vx;
+            updateBar();
+            break;
+        }
+    }
+
+    if (bricks.every(function (b) { return !b.alive; })) {
+        level++;
+        makeBricks();
+        resetBall();
+        updateBar();
+        msgEl.textContent = "Level " + level + " — faster now!";
+        return;
+    }
+
+    if (ball.y - ball.r > H) {
+        lives--;
+        updateBar();
+        if (lives <= 0) {
+            over = true; running = false;
+            msgEl.textContent = "Game over! Score " + score + ". Press Start to play again.";
+            startBtn.textContent = "▶ Start";
+        } else {
+            resetBall();
+            msgEl.textContent = lives + (lives === 1 ? " life" : " lives") + " left — keep going!";
+        }
+    }
+}
+
+function loop(time) {
+    if (!running || paused) return;
+    var scale = lastTime ? Math.min((time - lastTime) / 16.7, 2.5) : 1;
+    lastTime = time;
+    step(scale);
+    draw();
+    if (running && !paused) raf = requestAnimationFrame(loop);
+}
+
+function startGame() {
+    if (over) resetGame();
+    over = false; running = true; paused = false; lastTime = 0;
+    msgEl.textContent = "Clear all the bricks!";
+    startBtn.textContent = "↻ Restart";
+    draw();
+    raf = requestAnimationFrame(loop);
+}
+
+function togglePause() {
+    if (!running) return;
+    paused = !paused;
+    pauseBtn.textContent = paused ? "▶ Resume" : "⏸ Pause";
+    msgEl.textContent = paused ? "Paused." : "Clear all the bricks!";
+    if (!paused) { lastTime = 0; raf = requestAnimationFrame(loop); }
+}
+
+startBtn.addEventListener("click", function () {
+    if (running && !over) { resetGame(); over = true; }
+    startGame();
+});
+pauseBtn.addEventListener("click", togglePause);
+
+document.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
+    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
+    if (e.key === " ") {
+        e.preventDefault();
+        if (!running) startGame(); else togglePause();
+    }
+});
+document.addEventListener("keyup", function (e) {
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = false;
+    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
+});
+
+function movePaddleTo(clientX) {
+    var rect = canvas.getBoundingClientRect();
+    var x = (clientX - rect.left) * (W / rect.width);
+    paddle.x = Math.max(0, Math.min(W - paddle.w, x - paddle.w / 2));
+    if (!running) draw();
+}
+canvas.addEventListener("mousemove", function (e) { movePaddleTo(e.clientX); });
+canvas.addEventListener("touchmove", function (e) {
+    e.preventDefault();
+    movePaddleTo(e.touches[0].clientX);
+}, { passive: false });
+canvas.addEventListener("touchstart", function (e) {
+    movePaddleTo(e.touches[0].clientX);
+}, { passive: true });
+
+resetGame();
+draw();
+</script>
+</body>
+</html>
