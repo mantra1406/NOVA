@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NOVA | System Monitor</title>
+    <link rel="stylesheet" href="/style.css">
+    <style>
+        .monitor-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 14px;
+            margin: 24px 0;
+        }
+        .monitor-card {
+            background: rgba(255,255,255,0.85);
+            border: 1px solid #dce8f8;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 12px 40px rgba(35,80,140,0.08);
+        }
+        .monitor-card small {
+            display: block;
+            letter-spacing: 0.08em;
+            color: #718096;
+            margin-bottom: 8px;
+        }
+        .monitor-card strong {
+            display: block;
+            font-size: 26px;
+            color: #2058a6;
+            overflow-wrap: anywhere;
+        }
+        .monitor-card span { color: #4a5568; font-size: 14px; }
+        .storage-bar {
+            height: 10px;
+            background: #e2eaf5;
+            border-radius: 999px;
+            overflow: hidden;
+            margin-top: 12px;
+        }
+        .storage-fill {
+            height: 100%;
+            width: 0;
+            background: #2463c5;
+            transition: width 0.4s ease;
+        }
+        .monitor-note { color: #718096; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+
+<header class="navbar">
+    <a href="/" class="brand">NOVA<span>.</span></a>
+    <nav class="top-links">
+        <a href="/">Home</a>
+        <a href="/arcade">Arcade</a>
+        <a href="/ai">AI Lab</a>
+        <a href="/community">Community</a>
+        <a href="/network">Network</a>
+        <a href="/files">Files</a>
+        <a href="/system">System</a>
+    </nav>
+    <div class="live-status">
+        <span class="status-dot"></span> ONLINE
+    </div>
+</header>
+
+<main class="container module-page">
+    <a href="/" class="back-link">← Back to NOVA Home</a>
+
+    <section class="page-heading">
+        <div class="eyebrow">MODULE 06</div>
+        <div class="page-icon">⚙</div>
+        <h1>System Monitor</h1>
+        <p>Live ESP32 information, refreshed every 5 seconds.</p>
+        <span class="page-status" id="monitorStatus">LOADING</span>
+    </section>
+
+    <section class="monitor-grid">
+        <div class="monitor-card">
+            <small>FREE RAM</small>
+            <strong id="freeRam">--</strong>
+            <span id="ramDetail">Waiting for device…</span>
+        </div>
+        <div class="monitor-card">
+            <small>UPTIME</small>
+            <strong id="uptime">--</strong>
+            <span>Since last restart</span>
+        </div>
+        <div class="monitor-card">
+            <small>CONNECTED CLIENTS</small>
+            <strong id="clients">--</strong>
+            <span>Devices on the NOVA Wi-Fi</span>
+        </div>
+        <div class="monitor-card">
+            <small>WI-FI / IP</small>
+            <strong id="wifiName">--</strong>
+            <span id="ipAddress">--</span>
+        </div>
+        <div class="monitor-card">
+            <small>STORAGE USED</small>
+            <strong id="storageUsed">--</strong>
+            <span id="storageDetail">Waiting for device…</span>
+            <div class="storage-bar">
+                <div class="storage-fill" id="storageFill"></div>
+            </div>
+        </div>
+        <div class="monitor-card">
+            <small>DEVICE</small>
+            <strong id="deviceName">ESP32</strong>
+            <span id="platformName">MicroPython</span>
+        </div>
+    </section>
+
+    <p class="monitor-note">
+        Detailed values (CPU frequency, flash size, temperature and
+        connected-device list) and the restart control are in the
+        <a href="/admin">Admin Control Center</a>.
+    </p>
+</main>
+
+<footer class="footer">
+    <div class="footer-main">
+        <a href="/" class="brand">NOVA<span>.</span></a>
+        <span>YOUR UNIVERSE. YOUR RULES.</span>
+    </div>
+    <div class="footer-bottom">
+        <span>© 2026 NOVA 2.0</span>
+        <a href="/admin" class="admin-link">⚙ Admin Login</a>
+        <span>DEVELOPED BY <strong>JOYSAD</strong></span>
+    </div>
+</footer>
+
+<script>
+    function formatBytes(bytes) {
+        if (bytes === null || bytes === undefined) return "--";
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) {
+            return (bytes / 1024).toFixed(1) + " KB";
+        }
+        return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function formatUptime(ms) {
+        const seconds = Math.floor(ms / 1000);
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor((seconds % 3600) / 60);
+        const secs = seconds % 60;
+        if (hours > 0) return hours + "h " + minutes + "m";
+        if (minutes > 0) return minutes + "m " + secs + "s";
+        return secs + "s";
+    }
+
+    async function updateMonitor() {
+        const status = document.getElementById("monitorStatus");
+        try {
+            const response = await fetch("/api/status");
+            if (!response.ok) throw new Error("status failed");
+            const data = await response.json();
+
+            document.getElementById("freeRam").textContent =
+                formatBytes(data.free_ram);
+            document.getElementById("ramDetail").textContent =
+                data.total_ram
+                    ? "of " + formatBytes(data.total_ram) + " heap"
+                    : "Heap information unavailable";
+            document.getElementById("uptime").textContent =
+                formatUptime(data.uptime_ms);
+            document.getElementById("clients").textContent =
+                data.clients;
+            document.getElementById("wifiName").textContent =
+                data.wifi || "--";
+            document.getElementById("ipAddress").textContent =
+                data.ip || "--";
+            document.getElementById("deviceName").textContent =
+                data.device || "ESP32";
+            document.getElementById("platformName").textContent =
+                data.platform || "MicroPython";
+
+            if (data.storage_total) {
+                const percent = Math.round(
+                    data.storage_used * 100 / data.storage_total
+                );
+                document.getElementById("storageUsed").textContent =
+                    percent + "%";
+                document.getElementById("storageDetail").textContent =
+                    formatBytes(data.storage_used) + " used · " +
+                    formatBytes(data.storage_free) + " free of " +
+                    formatBytes(data.storage_total);
+                document.getElementById("storageFill").style.width =
+                    percent + "%";
+            } else {
+                document.getElementById("storageUsed").textContent = "--";
+                document.getElementById("storageDetail").textContent =
+                    "Storage information unavailable on this firmware";
+            }
+
+            status.textContent = "LIVE";
+        } catch (error) {
+            status.textContent = "OFFLINE";
+        }
+    }
+
+    updateMonitor();
+    setInterval(updateMonitor, 5000);
+</script>
+<script src="/app.js"></script>
+</body>
+</html>

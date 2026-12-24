@@ -183,7 +183,35 @@
                         File Count
                         <strong id="fileCount">0</strong>
                     </div>
+
+                    <div class="dashboard-card">
+                        Uptime
+                        <strong id="uptimeValue">--</strong>
+                    </div>
+
+                    <div class="dashboard-card">
+                        Connected Clients
+                        <strong id="clientsValue">--</strong>
+                    </div>
+
+                    <div class="dashboard-card">
+                        Storage Free
+                        <strong id="storageValue">--</strong>
+                    </div>
+
+                    <div class="dashboard-card">
+                        CPU / Temperature
+                        <strong id="cpuValue">--</strong>
+                    </div>
                 </div>
+
+                <p id="stationsValue"></p>
+
+                <button id="restartButton"
+                        class="admin-button delete-button">
+                    Restart ESP32
+                </button>
+                <p id="restartMessage" class="admin-message"></p>
             </div>
             
             <!-- MODULE MANAGEMENT -->
@@ -324,6 +352,42 @@
 
                 document.getElementById("ramValue").textContent =
                     Math.round(data.free_ram / 1024) + " KB";
+
+                const seconds = Math.floor(data.uptime_ms / 1000);
+                const hours = Math.floor(seconds / 3600);
+                const minutes = Math.floor((seconds % 3600) / 60);
+                document.getElementById("uptimeValue").textContent =
+                    hours > 0
+                        ? hours + "h " + minutes + "m"
+                        : minutes + "m " + (seconds % 60) + "s";
+
+                document.getElementById("clientsValue").textContent =
+                    data.clients;
+
+                document.getElementById("storageValue").textContent =
+                    data.storage_free === null ||
+                    data.storage_free === undefined
+                        ? "--"
+                        : (data.storage_free / (1024 * 1024))
+                            .toFixed(2) + " MB";
+
+                const cpu = data.cpu_freq_mhz
+                    ? data.cpu_freq_mhz + " MHz" : "--";
+                const temp = data.temperature_c === null ||
+                    data.temperature_c === undefined
+                        ? "" : " · " + data.temperature_c + " °C";
+                document.getElementById("cpuValue").textContent =
+                    cpu + temp;
+
+                const stations = data.stations || [];
+                document.getElementById("stationsValue").textContent =
+                    stations.length
+                        ? "Connected: " + stations.map(function(s) {
+                              return s.mac +
+                                  (s.rssi === null || s.rssi === undefined
+                                      ? "" : " (" + s.rssi + " dBm)");
+                          }).join(", ")
+                        : "No connected clients reported.";
 
             } catch (error) {
                 console.log("Dashboard status unavailable.");
@@ -577,6 +641,35 @@
         }
         
         
+        document.getElementById("restartButton").addEventListener(
+            "click", async function() {
+                if (!confirm(
+                    "Restart the ESP32 now? The NOVA Wi-Fi will " +
+                    "disappear for a few seconds."
+                )) return;
+
+                const message =
+                    document.getElementById("restartMessage");
+                message.textContent = "Restarting NOVA...";
+
+                try {
+                    const response = await fetch(
+                        "/api/admin/restart", {
+                            method: "POST",
+                            credentials: "same-origin"
+                        }
+                    );
+                    const result = await response.json();
+                    message.textContent = result.message ||
+                        "Restart requested. Reconnect to NOVA Wi-Fi.";
+                } catch (error) {
+                    message.textContent =
+                        "Restart requested. Reconnect to the " +
+                        "NOVA Wi-Fi in a few seconds.";
+                }
+            }
+        );
+
         checkSession();
     </script>
 </body>

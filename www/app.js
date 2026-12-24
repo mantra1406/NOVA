@@ -52,10 +52,10 @@ const modules = {
         icon: "▤",
         title: "File Space",
         description: "Your personal local file storage environment.",
-        status: "COMING SOON",
+        status: "AVAILABLE",
         contentTitle: "Your digital storage.",
-        heading: "File Space is under development.",
-        content: "This module will eventually support local file management, uploads and downloads.",
+        heading: "Browse and download local files.",
+        content: "Public users can list and download files. The administrator manages uploads and deletion.",
         symbol: "▤"
     },
 

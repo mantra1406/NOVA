@@ -5,6 +5,17 @@ import gc
 import os
 import json
 import binascii
+import machine
+
+try:
+    import esp
+except ImportError:
+    esp = None
+
+try:
+    import esp32
+except ImportError:
+    esp32 = None
 
 # ------------ CONFIGURATION ------------
 
@@ -24,6 +35,10 @@ MAX_UPLOAD_SIZE = 64 * 1024
 
 sessions = {}
 login_attempts = {}
+
+START_TICKS = time.ticks_ms()
+AP = None
+RESTART_REQUESTED = False
 
 MODULES = {
     "arcade": True,
@@ -81,7 +96,10 @@ def make_directories():
 
 
 def start_wifi():
+    global AP
+
     ap = network.WLAN(network.AP_IF)
+    AP = ap
     ap.active(False)
     time.sleep(1)
     ap.active(True)
@@ -97,6 +115,108 @@ def start_wifi():
     print("NOVA Wi-Fi started")
     print("SSID:", WIFI_NAME)
     print("IP:", ap.ifconfig()[0])
+
+
+# ------------ SYSTEM INFO ------------
+
+def uptime_ms():
+    return time.ticks_diff(time.ticks_ms(), START_TICKS)
+
+
+def storage_info():
+    try:
+        stats = os.statvfs("/")
+        block_size = stats[0]
+        total = block_size * stats[2]
+        free = block_size * stats[3]
+        return total, free, total - free
+    except Exception:
+        return None, None, None
+
+
+def connected_clients():
+    clients = []
+
+    if AP is None:
+        return clients
+
+    try:
+        stations = AP.status("stations")
+    except Exception:
+        return clients
+
+    for station in stations or []:
+        try:
+            mac = ":".join(
+                "%02x" % byte for byte in station[0]
+            )
+            rssi = station[1] if len(station) > 1 else None
+        except Exception:
+            continue
+
+        clients.append({"mac": mac, "rssi": rssi})
+
+    return clients
+
+
+def system_info(admin=False):
+    gc.collect()
+
+    free_ram = gc.mem_free()
+
+    try:
+        alloc_ram = gc.mem_alloc()
+    except Exception:
+        alloc_ram = None
+
+    storage_total, storage_free, storage_used = storage_info()
+    clients = connected_clients()
+
+    info = {
+        "device": "ESP32",
+        "platform": "MicroPython",
+        "wifi": WIFI_NAME,
+        "ip": AP.ifconfig()[0] if AP is not None else None,
+        "free_ram": free_ram,
+        "alloc_ram": alloc_ram,
+        "total_ram": (
+            free_ram + alloc_ram
+            if alloc_ram is not None else None
+        ),
+        "uptime_ms": uptime_ms(),
+        "storage_total": storage_total,
+        "storage_free": storage_free,
+        "storage_used": storage_used,
+        "clients": len(clients)
+    }
+
+    if admin:
+        try:
+            info["cpu_freq_mhz"] = machine.freq() // 1000000
+        except Exception:
+            info["cpu_freq_mhz"] = None
+
+        try:
+            info["flash_size"] = (
+                esp.flash_size() if esp is not None else None
+            )
+        except Exception:
+            info["flash_size"] = None
+
+        try:
+            if esp32 is not None:
+                fahrenheit = esp32.raw_temperature()
+                info["temperature_c"] = round(
+                    (fahrenheit - 32) * 5 / 9, 1
+                )
+            else:
+                info["temperature_c"] = None
+        except Exception:
+            info["temperature_c"] = None
+
+        info["stations"] = clients
+
+    return info
 
 
 # ------------ HTTP HELPERS ------------
@@ -433,6 +553,8 @@ def serve_static(client, filename, content_type):
 # ------------ ROUTES ------------
 
 def handle_request(client, request, ip):
+    global RESTART_REQUESTED
+
     method = request["method"]
     path = request["path"]
     
@@ -464,7 +586,7 @@ def handle_request(client, request, ip):
         "/ai": ("module.html", "text/html"),
         "/community": ("module.html", "text/html"),
         "/network": ("module.html", "text/html"),
-        "/system": ("module.html", "text/html"),
+        "/system": ("system.html", "text/html"),
         "/style.css": ("style.css", "text/css"),
         "/app.js": ("app.js", "application/javascript"),
         "/files": ("files.html", "text/html")
@@ -559,13 +681,9 @@ def handle_request(client, request, ip):
             send_json(client, {"success": False}, "401 Unauthorized")
             return
 
-        send_json(client, {
-            "success": True,
-            "device": "ESP32",
-            "wifi": WIFI_NAME,
-            "free_ram": gc.mem_free(),
-            "uptime_ms": time.ticks_ms()
-        })
+        info = system_info(admin=True)
+        info["success"] = True
+        send_json(client, info)
         return
     
     # ADMIN MODULE MANAGEMENT - GET
@@ -691,15 +809,24 @@ def handle_request(client, request, ip):
 
         return
 
+    # ADMIN RESTART
+    if method == "POST" and path == "/api/admin/restart":
+        if not is_authenticated(request):
+            send_json(client, {"success": False}, "401 Unauthorized")
+            return
+
+        RESTART_REQUESTED = True
+
+        send_json(client, {
+            "success": True,
+            "message": "NOVA is restarting. Reconnect to the "
+                       "NOVA Wi-Fi in a few seconds."
+        })
+        return
+
     # SYSTEM STATUS
     if method == "GET" and path == "/api/status":
-        send_json(client, {
-            "device": "ESP32",
-            "platform": "MicroPython",
-            "free_ram": gc.mem_free(),
-            "uptime_ms": time.ticks_ms(),
-            "wifi": WIFI_NAME
-        })
+        send_json(client, system_info())
         return
 
     send_response(client, "404 Not Found", "Page not found")
@@ -744,6 +871,11 @@ def start_server():
                     pass
 
             gc.collect()
+
+            if RESTART_REQUESTED:
+                print("Restart requested by administrator")
+                time.sleep(1)
+                machine.reset()
 
 
 def main():
