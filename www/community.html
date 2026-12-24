@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA Community Chat</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.chat-wrap{width:92%;max-width:720px;margin:35px auto 60px}
+.chat-wrap h1{margin:8px 0 4px;color:#203653;text-align:center}
+.chat-wrap .sub{color:#687993;text-align:center;margin:0 0 20px}
+.panel{background:rgba(255,255,255,.88);border:1px solid #dce8f8;border-radius:18px;padding:22px;box-shadow:0 12px 40px rgba(35,80,140,.08)}
+.panel label{display:block;font-weight:bold;color:#203653;margin-bottom:8px}
+.panel input[type=text]{width:100%;padding:13px 15px;border:1px solid #cfdef3;border-radius:12px;font-size:16px;box-sizing:border-box}
+.btn{border:0;border-radius:12px;background:#3978e5;color:#fff;font-weight:bold;padding:13px 22px;cursor:pointer;font-size:15px}
+.btn:active{background:#2b62c4}
+.btn.ghost{background:#eef4fd;color:#3978e5;padding:8px 14px;font-size:13px}
+#joinBtn{width:100%;margin-top:14px}
+#messages{height:46vh;min-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 12px}
+.msg{max-width:82%;padding:10px 14px;border-radius:16px;background:#eef4fd;color:#203653;align-self:flex-start;overflow-wrap:anywhere}
+.msg.mine{background:#3978e5;color:#fff;align-self:flex-end}
+.msg .who{display:block;font-size:12px;font-weight:bold;opacity:.75;margin-bottom:3px}
+.empty{color:#687993;text-align:center;margin:auto}
+.chat-bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;color:#203653}
+.send-row{display:flex;gap:10px}
+.send-row input{flex:1}
+.note{font-size:13px;color:#687993;text-align:center;margin-top:14px}
+#chatMsg{min-height:20px;text-align:center;font-weight:bold;color:#3978e5;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+<header class="navbar">
+    <a href="/" class="brand">NOVA<span>.</span></a>
+    <nav class="top-links">
+        <a href="/arcade">Arcade</a>
+        <a href="/ai">AI Lab</a>
+        <a href="/community">Community</a>
+        <a href="/network">Network</a>
+        <a href="/files">Files</a>
+        <a href="/system">System</a>
+    </nav>
+    <div class="live-status"><span class="status-dot"></span> ONLINE</div>
+</header>
+
+<main class="chat-wrap">
+    <div class="eyebrow" style="text-align:center">MODULE 03 · COMMUNITY</div>
+    <h1>Community Chat</h1>
+    <p class="sub">Open chat for everyone on the NOVA network. Messages auto-delete after 1 hour, and everything clears when NOVA restarts.</p>
+
+    <section class="panel" id="joinPanel">
+        <label for="nameInput">Your name</label>
+        <input type="text" id="nameInput" maxlength="20" placeholder="Enter your name to join" autocomplete="off">
+        <button class="btn" id="joinBtn">Join chat</button>
+    </section>
+
+    <section class="panel" id="chatPanel" style="display:none">
+        <div class="chat-bar">
+            <span>Chatting as <b id="myName"></b></span>
+            <button class="btn ghost" id="changeNameBtn">Change name</button>
+        </div>
+        <div id="messages"><div class="empty">No messages yet. Say hello!</div></div>
+        <div class="send-row">
+            <input type="text" id="textInput" maxlength="200" placeholder="Type a message..." autocomplete="off">
+            <button class="btn" id="sendBtn">Send</button>
+        </div>
+        <div id="chatMsg"></div>
+    </section>
+    <p class="note">Only the latest 50 messages are kept, in the ESP32's memory — nothing is stored on the SD card or flash.</p>
+</main>
+
+<footer class="footer">
+    <div class="footer-main">
+        <a href="/" class="brand">NOVA<span>.</span></a>
+        <span>YOUR UNIVERSE. YOUR RULES.</span>
+    </div>
+    <div class="footer-bottom">
+        <span>© 2026 NOVA 2.0</span>
+        <a href="/admin" class="admin-link">⚙ Admin Login</a>
+        <span>DEVELOPED BY <strong>JOYSAD</strong></span>
+    </div>
+</footer>
+
+<script>
+"use strict";
+var nameInput = document.getElementById("nameInput");
+var joinPanel = document.getElementById("joinPanel");
+var chatPanel = document.getElementById("chatPanel");
+var messagesEl = document.getElementById("messages");
+var textInput = document.getElementById("textInput");
+var chatMsg = document.getElementById("chatMsg");
+var myName = "";
+var lastId = 0;
+var pollTimer = null;
+try { myName = localStorage.getItem("nova_name") || ""; } catch (e) {}
+nameInput.value = myName;
+
+function showChat() {
+    document.getElementById("myName").textContent = myName;
+    joinPanel.style.display = "none";
+    chatPanel.style.display = "block";
+    poll();
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(poll, 3000);
+    textInput.focus();
+}
+
+document.getElementById("joinBtn").addEventListener("click", function () {
+    var name = nameInput.value.trim().slice(0, 20);
+    if (!name) { nameInput.focus(); return; }
+    myName = name;
+    try { localStorage.setItem("nova_name", myName); } catch (e) {}
+    showChat();
+});
+nameInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") document.getElementById("joinBtn").click();
+});
+document.getElementById("changeNameBtn").addEventListener("click", function () {
+    chatPanel.style.display = "none";
+    joinPanel.style.display = "block";
+    if (pollTimer) clearInterval(pollTimer);
+    nameInput.focus();
+});
+
+function addMessage(m) {
+    var empty = messagesEl.querySelector(".empty");
+    if (empty) empty.remove();
+    var div = document.createElement("div");
+    div.className = "msg" + (m.name === myName ? " mine" : "");
+    var who = document.createElement("span");
+    who.className = "who";
+    who.textContent = m.name;
+    div.appendChild(who);
+    div.appendChild(document.createTextNode(m.text));
+    messagesEl.appendChild(div);
+    while (messagesEl.children.length > 50) messagesEl.firstChild.remove();
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+async function poll() {
+    try {
+        var res = await fetch("/api/chat?since=" + lastId);
+        var data = await res.json();
+        if (!data.success) return;
+        data.messages.forEach(function (m) {
+            addMessage(m);
+            if (m.id > lastId) lastId = m.id;
+        });
+    } catch (e) {}
+}
+
+async function send() {
+    var text = textInput.value.trim().slice(0, 200);
+    if (!text) return;
+    textInput.value = "";
+    try {
+        var res = await fetch("/api/chat", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({name: myName, text: text})
+        });
+        var data = await res.json();
+        chatMsg.textContent = data.success ? "" : (data.message || "Could not send.");
+        if (data.success) poll();
+    } catch (e) {
+        chatMsg.textContent = "Could not reach NOVA.";
+    }
+}
+document.getElementById("sendBtn").addEventListener("click", send);
+textInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") send();
+});
+
+if (myName) showChat();
+</script>
+</body>
+</html>

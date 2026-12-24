@@ -92,8 +92,16 @@
             align-items: center;
             gap: 12px;
             flex-wrap: wrap;
-            padding: 14px 0;
-            border-bottom: 1px solid #e2eaf5;
+            padding: 14px 16px;
+            margin: 10px 0;
+            background: #f7faff;
+            border: 1px solid #e2eaf5;
+            border-radius: 14px;
+        }
+
+        .file-row > div:first-child {
+            flex: 1 1 200px;
+            min-width: 0;
         }
 
         .file-row strong {
@@ -103,6 +111,14 @@
         .file-actions {
             display: flex;
             gap: 8px;
+            flex-wrap: wrap;
+            margin-left: auto;
+        }
+
+        @media (max-width: 560px) {
+            .file-row { flex-direction: column; align-items: stretch; }
+            .file-actions { margin-left: 0; }
+            .file-actions > * { flex: 1; text-align: center; }
         }
 
         .admin-footer {

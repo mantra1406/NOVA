@@ -1,149 +1,131 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NOVA | File Space</title>
-    <link rel="stylesheet" href="/style.css">
-
-    <style>
-        .files-wrap {
-            width: min(1100px, 92%);
-            margin: 55px auto;
-        }
-
-        .file-card {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 15px;
-            padding: 18px;
-            margin: 12px 0;
-            background: rgba(255,255,255,0.85);
-            border: 1px solid #dce8f8;
-            border-radius: 15px;
-            flex-wrap: wrap;
-        }
-
-        .file-info strong {
-            display: block;
-            color: #173b70;
-            overflow-wrap: anywhere;
-        }
-
-        .file-info small {
-            color: #718096;
-        }
-
-        .download-btn {
-            background: #2463c5;
-            color: white;
-            text-decoration: none;
-            padding: 11px 18px;
-            border-radius: 10px;
-            font-size: 14px;
-        }
-
-        .empty-files {
-            padding: 35px;
-            text-align: center;
-            color: #718096;
-            background: #f3f7fd;
-            border-radius: 15px;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA | File Space</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.files-wrap{width:92%;max-width:900px;margin:35px auto 60px}
+.files-wrap h1{margin:8px 0 4px;color:#203653;text-align:center}
+.files-wrap .sub{color:#687993;text-align:center;margin:0 0 8px}
+.meta-row{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:14px 0 22px}
+.pill{background:#fff;border:1px solid #e2eafa;border-radius:999px;padding:8px 16px;font-weight:bold;color:#203653;font-size:14px}
+.file-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.file-card{background:rgba(255,255,255,.88);border:1px solid #dce8f8;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 40px rgba(35,80,140,.08)}
+.file-icon{font-size:34px}
+.file-name{font-weight:bold;color:#173b70;overflow-wrap:anywhere}
+.file-size{color:#718096;font-size:14px}
+.download-btn{margin-top:auto;background:#3978e5;color:#fff;text-decoration:none;text-align:center;padding:12px 18px;border-radius:12px;font-weight:bold}
+.download-btn:active{background:#2b62c4}
+.empty-files{padding:40px 20px;text-align:center;color:#718096;background:rgba(255,255,255,.85);border:1px dashed #cfdef3;border-radius:18px}
+#fileMessage{text-align:center;font-weight:bold;color:#c0392b;min-height:20px}
+</style>
 </head>
-
 <body>
-    <header class="navbar">
-        <a href="/" class="brand">NOVA</a>
-        <nav>
-            <a href="/">Home</a>
-            <a href="/arcade">Arcade</a>
-            <a href="/ai">AI Lab</a>
-            <a href="/network">Network</a>
-        </nav>
-    </header>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+<header class="navbar">
+    <a href="/" class="brand">NOVA<span>.</span></a>
+    <nav class="top-links">
+        <a href="/arcade">Arcade</a>
+        <a href="/ai">AI Lab</a>
+        <a href="/community">Community</a>
+        <a href="/network">Network</a>
+        <a href="/files">Files</a>
+        <a href="/system">System</a>
+    </nav>
+    <div class="live-status"><span class="status-dot"></span> ONLINE</div>
+</header>
 
-    <main class="files-wrap">
-        <h1>File Space</h1>
-        <p>Browse and download files shared by the NOVA administrator.</p>
+<main class="files-wrap">
+    <div class="eyebrow" style="text-align:center">MODULE 05 · FILE SPACE</div>
+    <h1>File Space</h1>
+    <p class="sub">Browse and download files shared by the NOVA administrator.</p>
+    <div class="meta-row">
+        <span class="pill" id="fileCount">Loading files...</span>
+        <span class="pill" id="storagePill" style="display:none"></span>
+    </div>
+    <div class="file-grid" id="fileList"></div>
+    <p id="fileMessage"></p>
+</main>
 
-        <div id="fileCount">Loading files...</div>
+<footer class="footer">
+    <div class="footer-main">
+        <a href="/" class="brand">NOVA<span>.</span></a>
+        <span>YOUR UNIVERSE. YOUR RULES.</span>
+    </div>
+    <div class="footer-bottom">
+        <span>© 2026 NOVA 2.0</span>
+        <a href="/admin" class="admin-link">⚙ Admin Login</a>
+        <span>DEVELOPED BY <strong>JOYSAD</strong></span>
+    </div>
+</footer>
 
-        <div id="fileList"></div>
-
-        <p id="fileMessage"></p>
-    </main>
-
-    <footer class="admin-footer">
-        NOVA 2.0 · DEVELOPED BY JOYSAD
-    </footer>
-
-    <script>
-        function formatSize(bytes) {
-            if (bytes < 1024) return bytes + " B";
-            if (bytes < 1024 * 1024)
-                return (bytes / 1024).toFixed(1) + " KB";
-            return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+<script>
+"use strict";
+function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+}
+function iconFor(name) {
+    var ext = name.split(".").pop().toLowerCase();
+    if (["jpg","jpeg","png","gif","webp","bmp"].indexOf(ext) >= 0) return "🖼️";
+    if (["mp3","wav","ogg"].indexOf(ext) >= 0) return "🎵";
+    if (["mp4","mov","webm"].indexOf(ext) >= 0) return "🎬";
+    if (ext === "pdf") return "📕";
+    if (["zip","rar","7z"].indexOf(ext) >= 0) return "🗜️";
+    if (["txt","md","doc","docx"].indexOf(ext) >= 0) return "📄";
+    return "📁";
+}
+async function loadFiles() {
+    var list = document.getElementById("fileList");
+    var count = document.getElementById("fileCount");
+    var message = document.getElementById("fileMessage");
+    try {
+        var response = await fetch("/api/files");
+        var data = await response.json();
+        if (!response.ok || !data.success) throw new Error("load failed");
+        list.innerHTML = "";
+        count.textContent = data.files.length + (data.files.length === 1 ? " file" : " files") + " available";
+        if (data.storage_source) {
+            var pill = document.getElementById("storagePill");
+            pill.textContent = data.storage_source === "sd" ? "💾 Stored on SD card" : "Stored on internal flash";
+            pill.style.display = "inline-block";
         }
-
-        async function loadFiles() {
-            const list = document.getElementById("fileList");
-            const count = document.getElementById("fileCount");
-            const message = document.getElementById("fileMessage");
-
-            try {
-                const response = await fetch("/api/files");
-                const data = await response.json();
-
-                if (!response.ok || !data.success) {
-                    throw new Error("Could not load files.");
-                }
-
-                list.innerHTML = "";
-                count.textContent =
-                    data.files.length + " file(s) available";
-
-                if (data.files.length === 0) {
-                    list.innerHTML =
-                        '<div class="empty-files">No files have been uploaded yet.</div>';
-                    return;
-                }
-
-                data.files.forEach(file => {
-                    const card = document.createElement("div");
-                    card.className = "file-card";
-
-                    const info = document.createElement("div");
-                    info.className = "file-info";
-
-                    const name = document.createElement("strong");
-                    name.textContent = file.name;
-
-                    const size = document.createElement("small");
-                    size.textContent = formatSize(file.size);
-
-                    info.appendChild(name);
-                    info.appendChild(size);
-
-                    const download = document.createElement("a");
-                    download.className = "download-btn";
-                    download.textContent = "Download";
-                    download.href =
-                        "/download/" + encodeURIComponent(file.name);
-
-                    card.appendChild(info);
-                    card.appendChild(download);
-                    list.appendChild(card);
-                });
-
-            } catch (error) {
-                message.textContent = "Unable to load files from NOVA.";
-            }
+        if (data.files.length === 0) {
+            list.innerHTML = '<div class="empty-files">No files have been uploaded yet.</div>';
+            return;
         }
-
-        loadFiles();
-    </script>
+        data.files.forEach(function (file) {
+            var card = document.createElement("div");
+            card.className = "file-card";
+            var icon = document.createElement("div");
+            icon.className = "file-icon";
+            icon.textContent = iconFor(file.name);
+            var name = document.createElement("div");
+            name.className = "file-name";
+            name.textContent = file.name;
+            var size = document.createElement("div");
+            size.className = "file-size";
+            size.textContent = formatSize(file.size);
+            var download = document.createElement("a");
+            download.className = "download-btn";
+            download.textContent = "⬇ Download";
+            download.href = "/download/" + encodeURIComponent(file.name);
+            card.appendChild(icon);
+            card.appendChild(name);
+            card.appendChild(size);
+            card.appendChild(download);
+            list.appendChild(card);
+        });
+    } catch (error) {
+        count.textContent = "Files unavailable";
+        message.textContent = "Unable to load files from NOVA.";
+    }
+}
+loadFiles();
+</script>
 </body>
 </html>

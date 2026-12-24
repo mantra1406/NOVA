@@ -53,6 +53,17 @@ SD_MOUNTED = False
 ACTIVE_UPLOAD_DIR = UPLOAD_DIR
 STORAGE_SOURCE = "internal"
 
+# Community chat + multiplayer rooms live in RAM only:
+# they vanish on reboot, and chat also expires by age below.
+CHAT_MESSAGES = []
+CHAT_NEXT_ID = 1
+CHAT_LAST_POST = {}
+CHAT_MAX_MESSAGES = 50
+CHAT_TTL_MS = 60 * 60 * 1000
+ROOMS = {}
+ROOM_TTL_MS = 30 * 60 * 1000
+MAX_ROOMS = 8
+
 MODULES = {
     "arcade": True,
     "ai": True,
@@ -355,9 +366,18 @@ def read_request(client):
     except:
         return None
 
+    target = request_line[1]
+    query = {}
+    if "?" in target:
+        for pair in target.split("?", 1)[1].split("&"):
+            if "=" in pair:
+                key, value = pair.split("=", 1)
+                query[key] = value
+
     return {
         "method": request_line[0],
-        "path": request_line[1].split("?")[0],
+        "path": target.split("?")[0],
+        "query": query,
         "headers": headers,
         "content_length": content_length,
         "initial_body": initial_body
@@ -637,6 +657,299 @@ def serve_static(client, filename, content_type):
 
 # ------------ ROUTES ------------
 
+
+# ------------ COMMUNITY CHAT + MULTIPLAYER ------------
+
+def clean_text(value, max_length):
+    if not isinstance(value, str):
+        return ""
+    cleaned = ""
+    for char in value.strip():
+        if ord(char) >= 32:
+            cleaned += char
+    return cleaned[:max_length].strip()
+
+
+def read_json(client, request):
+    body = read_small_body(client, request, 2048)
+    if not body:
+        return None
+    try:
+        return json.loads(body)
+    except:
+        return None
+
+
+def prune_chat():
+    now = time.ticks_ms()
+    while CHAT_MESSAGES and \
+            time.ticks_diff(now, CHAT_MESSAGES[0]["at"]) > CHAT_TTL_MS:
+        CHAT_MESSAGES.pop(0)
+    while len(CHAT_MESSAGES) > CHAT_MAX_MESSAGES:
+        CHAT_MESSAGES.pop(0)
+
+
+def handle_chat_get(client, request):
+    prune_chat()
+    try:
+        since = int(request.get("query", {}).get("since", "0"))
+    except:
+        since = 0
+    messages = [
+        {"id": m["id"], "name": m["name"], "text": m["text"]}
+        for m in CHAT_MESSAGES if m["id"] > since
+    ]
+    send_json(client, {
+        "success": True,
+        "messages": messages,
+        "latest": CHAT_NEXT_ID - 1
+    })
+
+
+def handle_chat_post(client, request, ip):
+    global CHAT_NEXT_ID
+
+    now = time.ticks_ms()
+    last = CHAT_LAST_POST.get(ip)
+    if last is not None and time.ticks_diff(now, last) < 1500:
+        send_json(client,
+                  {"success": False, "message": "Slow down a little."},
+                  "429 Too Many Requests")
+        return
+
+    data = read_json(client, request)
+    if not data:
+        send_json(client, {"success": False}, "400 Bad Request")
+        return
+
+    name = clean_text(data.get("name"), 20)
+    text = clean_text(data.get("text"), 200)
+    if not name or not text:
+        send_json(client,
+                  {"success": False,
+                   "message": "Enter your name and a message."},
+                  "400 Bad Request")
+        return
+
+    CHAT_LAST_POST[ip] = now
+    CHAT_MESSAGES.append(
+        {"id": CHAT_NEXT_ID, "name": name, "text": text, "at": now})
+    CHAT_NEXT_ID += 1
+    prune_chat()
+    send_json(client, {"success": True})
+
+
+WIN_LINES = (
+    (0, 1, 2), (3, 4, 5), (6, 7, 8),
+    (0, 3, 6), (1, 4, 7), (2, 5, 8),
+    (0, 4, 8), (2, 4, 6)
+)
+
+
+def prune_rooms():
+    now = time.ticks_ms()
+    expired = [
+        code for code, room in ROOMS.items()
+        if time.ticks_diff(now, room["touched"]) > ROOM_TTL_MS
+    ]
+    for code in expired:
+        del ROOMS[code]
+
+
+def new_room_code():
+    for _ in range(20):
+        code = str(1000 + (os.urandom(2)[0] * 256 +
+                           os.urandom(1)[0]) % 9000)
+        if code not in ROOMS:
+            return code
+    return None
+
+
+def room_state(room):
+    return {
+        "success": True,
+        "room": room["code"],
+        "board": room["board"],
+        "turn": room["turn"],
+        "winner": room["winner"],
+        "players": {"X": room["players"]["X"]["name"],
+                    "O": room["players"]["O"]["name"]
+                    if room["players"]["O"] else None},
+        "scores": room["scores"],
+        "round": room["round"]
+    }
+
+
+def check_winner(board):
+    for a, b, c in WIN_LINES:
+        if board[a] and board[a] == board[b] == board[c]:
+            return board[a]
+    if all(board):
+        return "draw"
+    return None
+
+
+def handle_room_create(client, request):
+    prune_rooms()
+    if len(ROOMS) >= MAX_ROOMS:
+        send_json(client,
+                  {"success": False,
+                   "message": "Too many rooms right now. Try later."},
+                  "429 Too Many Requests")
+        return
+    data = read_json(client, request)
+    name = clean_text(data.get("name") if data else None, 20)
+    if not name:
+        send_json(client,
+                  {"success": False, "message": "Enter your name first."},
+                  "400 Bad Request")
+        return
+    code = new_room_code()
+    if not code:
+        send_json(client, {"success": False}, "500 Internal Server Error")
+        return
+    token = create_token()
+    ROOMS[code] = {
+        "code": code,
+        "board": [""] * 9,
+        "turn": "X",
+        "winner": None,
+        "players": {"X": {"name": name, "token": token}, "O": None},
+        "scores": {"X": 0, "O": 0, "draw": 0},
+        "round": 1,
+        "starter": "X",
+        "touched": time.ticks_ms()
+    }
+    state = room_state(ROOMS[code])
+    state["player"] = "X"
+    state["token"] = token
+    send_json(client, state)
+
+
+def handle_room_join(client, request):
+    prune_rooms()
+    data = read_json(client, request)
+    if not data:
+        send_json(client, {"success": False}, "400 Bad Request")
+        return
+    code = clean_text(data.get("room"), 4)
+    name = clean_text(data.get("name"), 20)
+    room = ROOMS.get(code)
+    if not room:
+        send_json(client,
+                  {"success": False,
+                   "message": "Room not found. Check the code."},
+                  "404 Not Found")
+        return
+    if not name:
+        send_json(client,
+                  {"success": False, "message": "Enter your name first."},
+                  "400 Bad Request")
+        return
+    if room["players"]["O"]:
+        send_json(client,
+                  {"success": False, "message": "Room is already full."},
+                  "409 Conflict")
+        return
+    token = create_token()
+    room["players"]["O"] = {"name": name, "token": token}
+    room["touched"] = time.ticks_ms()
+    state = room_state(room)
+    state["player"] = "O"
+    state["token"] = token
+    send_json(client, state)
+
+
+def find_player(room, token):
+    for symbol in ("X", "O"):
+        player = room["players"][symbol]
+        if player and token and player["token"] == token:
+            return symbol
+    return None
+
+
+def handle_room_state(client, request):
+    prune_rooms()
+    code = request.get("query", {}).get("room", "")
+    room = ROOMS.get(code)
+    if not room:
+        send_json(client,
+                  {"success": False, "message": "Room expired or not found."},
+                  "404 Not Found")
+        return
+    send_json(client, room_state(room))
+
+
+def handle_room_move(client, request):
+    prune_rooms()
+    data = read_json(client, request)
+    if not data:
+        send_json(client, {"success": False}, "400 Bad Request")
+        return
+    room = ROOMS.get(clean_text(data.get("room"), 4))
+    if not room:
+        send_json(client, {"success": False}, "404 Not Found")
+        return
+    symbol = find_player(room, data.get("token"))
+    if not symbol:
+        send_json(client, {"success": False}, "403 Forbidden")
+        return
+    if room["winner"] or not room["players"]["O"]:
+        send_json(client,
+                  {"success": False, "message": "Game is not running."},
+                  "409 Conflict")
+        return
+    if room["turn"] != symbol:
+        send_json(client,
+                  {"success": False, "message": "Not your turn."},
+                  "409 Conflict")
+        return
+    try:
+        cell = int(data.get("cell"))
+    except:
+        cell = -1
+    if cell < 0 or cell > 8 or room["board"][cell]:
+        send_json(client,
+                  {"success": False, "message": "Invalid move."},
+                  "400 Bad Request")
+        return
+    room["board"][cell] = symbol
+    room["winner"] = check_winner(room["board"])
+    if room["winner"]:
+        room["scores"][room["winner"]] += 1
+    else:
+        room["turn"] = "O" if symbol == "X" else "X"
+    room["touched"] = time.ticks_ms()
+    send_json(client, room_state(room))
+
+
+def handle_room_rematch(client, request):
+    prune_rooms()
+    data = read_json(client, request)
+    if not data:
+        send_json(client, {"success": False}, "400 Bad Request")
+        return
+    room = ROOMS.get(clean_text(data.get("room"), 4))
+    if not room:
+        send_json(client, {"success": False}, "404 Not Found")
+        return
+    if not find_player(room, data.get("token")):
+        send_json(client, {"success": False}, "403 Forbidden")
+        return
+    if not room["winner"]:
+        send_json(client,
+                  {"success": False, "message": "Finish this round first."},
+                  "409 Conflict")
+        return
+    room["starter"] = "O" if room["starter"] == "X" else "X"
+    room["board"] = [""] * 9
+    room["winner"] = None
+    room["turn"] = room["starter"]
+    room["round"] += 1
+    room["touched"] = time.ticks_ms()
+    send_json(client, room_state(room))
+
+
 def handle_request(client, request, ip):
     global RESTART_REQUESTED
 
@@ -648,6 +961,7 @@ def handle_request(client, request, ip):
         "/arcade": "arcade",
         "/arcade/snake": "arcade",
         "/arcade/breakout": "arcade",
+        "/arcade/multiplayer": "arcade",
         "/ai": "ai",
         "/community": "community",
         "/network": "network",
@@ -672,8 +986,9 @@ def handle_request(client, request, ip):
         "/arcade": ("arcade.html", "text/html"),
         "/arcade/snake": ("snake.html", "text/html"),
         "/arcade/breakout": ("breakout.html", "text/html"),
+        "/arcade/multiplayer": ("multiplayer.html", "text/html"),
         "/ai": ("module.html", "text/html"),
-        "/community": ("module.html", "text/html"),
+        "/community": ("community.html", "text/html"),
         "/network": ("module.html", "text/html"),
         "/system": ("system.html", "text/html"),
         "/style.css": ("style.css", "text/css"),
@@ -844,11 +1159,49 @@ def handle_request(client, request, ip):
                 "403 Forbidden"
             )
             return
+    # COMMUNITY CHAT (RAM only, auto-expires)
+    if path == "/api/chat":
+        if not MODULES.get("community", False):
+            send_json(client,
+                      {"success": False, "message": "Community is disabled."},
+                      "403 Forbidden")
+            return
+        if method == "GET":
+            handle_chat_get(client, request)
+            return
+        if method == "POST":
+            handle_chat_post(client, request, ip)
+            return
+
+    # MULTIPLAYER ROOMS (Tic-Tac-Toe, RAM only)
+    if path.startswith("/api/rooms"):
+        if not MODULES.get("arcade", False):
+            send_json(client,
+                      {"success": False, "message": "Arcade is disabled."},
+                      "403 Forbidden")
+            return
+        if method == "POST" and path == "/api/rooms":
+            handle_room_create(client, request)
+            return
+        if method == "POST" and path == "/api/rooms/join":
+            handle_room_join(client, request)
+            return
+        if method == "GET" and path == "/api/rooms/state":
+            handle_room_state(client, request)
+            return
+        if method == "POST" and path == "/api/rooms/move":
+            handle_room_move(client, request)
+            return
+        if method == "POST" and path == "/api/rooms/rematch":
+            handle_room_rematch(client, request)
+            return
+
     # PUBLIC FILE LIST
     if method == "GET" and path == "/api/files":
         send_json(client, {
             "success": True,
-            "files": list_files()
+            "files": list_files(),
+            "storage_source": STORAGE_SOURCE
         })
         return
 

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA Arcade | Multiplayer Tic-Tac-Toe</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.mp-wrap{width:92%;max-width:560px;margin:35px auto 60px;text-align:center}
+.mp-wrap h1{margin:8px 0 4px;color:#203653}
+.mp-wrap .sub{color:#687993;margin:0 0 20px}
+.panel{background:rgba(255,255,255,.88);border:1px solid #dce8f8;border-radius:18px;padding:22px;box-shadow:0 12px 40px rgba(35,80,140,.08);margin-bottom:16px}
+.panel label{display:block;font-weight:bold;color:#203653;margin:0 0 8px;text-align:left}
+.panel input[type=text]{width:100%;padding:13px 15px;border:1px solid #cfdef3;border-radius:12px;font-size:16px;box-sizing:border-box;text-align:center}
+#codeInput{letter-spacing:6px;font-weight:bold}
+.btn{border:0;border-radius:12px;background:#3978e5;color:#fff;font-weight:bold;padding:13px 22px;cursor:pointer;font-size:15px;width:100%;margin-top:12px}
+.btn:active{background:#2b62c4}
+.btn.ghost{background:#eef4fd;color:#3978e5}
+.or{color:#687993;margin:16px 0 4px;font-size:13px;font-weight:bold}
+.room-code{font-size:42px;font-weight:800;letter-spacing:10px;color:#3978e5;margin:4px 0}
+.players{display:flex;justify-content:space-between;gap:10px;margin:14px 0}
+.player{flex:1;background:#eef4fd;border-radius:14px;padding:12px;color:#203653}
+.player b{display:block;font-size:22px}
+.player.turn{outline:3px solid #3978e5}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:360px;margin:18px auto}
+.cell{aspect-ratio:1;border:0;border-radius:16px;background:#16263f;color:#fff;font-size:52px;font-weight:800;cursor:pointer}
+.cell:disabled{cursor:default;opacity:.92}
+.cell.x{color:#ffd75e}.cell.o{color:#7db4ff}
+#status{min-height:24px;font-weight:bold;color:#3978e5;margin-top:8px}
+.note{font-size:13px;color:#687993}
+</style>
+</head>
+<body>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+<header class="navbar">
+    <a href="/" class="brand">NOVA<span>.</span></a>
+    <nav class="top-links">
+        <a href="/arcade">Arcade</a>
+        <a href="/ai">AI Lab</a>
+        <a href="/community">Community</a>
+        <a href="/network">Network</a>
+        <a href="/files">Files</a>
+        <a href="/system">System</a>
+    </nav>
+    <div class="live-status"><span class="status-dot"></span> ONLINE</div>
+</header>
+
+<main class="mp-wrap">
+    <p><a href="/arcade">← All games</a></p>
+    <div class="eyebrow">NOVA ARCADE · MULTIPLAYER</div>
+    <h1>Tic-Tac-Toe Rooms</h1>
+    <p class="sub">Create a room, share the 4-digit code with a friend on the NOVA Wi-Fi, and play head-to-head.</p>
+
+    <section class="panel" id="lobbyPanel">
+        <label for="nameInput">Your name</label>
+        <input type="text" id="nameInput" maxlength="20" placeholder="Enter your name" autocomplete="off">
+        <button class="btn" id="createBtn">Create room</button>
+        <div class="or">— OR JOIN A ROOM —</div>
+        <label for="codeInput">Room code</label>
+        <input type="text" id="codeInput" maxlength="4" inputmode="numeric" placeholder="0000" autocomplete="off">
+        <button class="btn ghost" id="joinBtn">Join room</button>
+        <div id="lobbyMsg" style="min-height:20px;font-weight:bold;color:#c0392b;margin-top:10px"></div>
+    </section>
+
+    <section class="panel" id="gamePanel" style="display:none">
+        <div class="note">ROOM CODE — share with your friend</div>
+        <div class="room-code" id="roomCode">----</div>
+        <div class="players">
+            <div class="player" id="playerX"><b>X</b><span>...</span><div class="note" id="scoreX"></div></div>
+            <div class="player" id="playerO"><b>O</b><span>waiting...</span><div class="note" id="scoreO"></div></div>
+        </div>
+        <div class="board" id="board"></div>
+        <div id="status"></div>
+        <button class="btn" id="rematchBtn" style="display:none">Rematch</button>
+        <button class="btn ghost" id="leaveBtn">Leave room</button>
+        <p class="note">Rooms live in the ESP32's memory and auto-delete after 30 minutes idle or on restart.</p>
+    </section>
+</main>
+
+<footer class="footer">
+    <div class="footer-main">
+        <a href="/" class="brand">NOVA<span>.</span></a>
+        <span>YOUR UNIVERSE. YOUR RULES.</span>
+    </div>
+    <div class="footer-bottom">
+        <span>© 2026 NOVA 2.0</span>
+        <a href="/admin" class="admin-link">⚙ Admin Login</a>
+        <span>DEVELOPED BY <strong>JOYSAD</strong></span>
+    </div>
+</footer>
+
+<script>
+"use strict";
+var nameInput = document.getElementById("nameInput");
+var codeInput = document.getElementById("codeInput");
+var lobbyMsg = document.getElementById("lobbyMsg");
+var room = null, mySymbol = null, myToken = null, pollTimer = null;
+try { nameInput.value = localStorage.getItem("nova_name") || ""; } catch (e) {}
+
+var boardEl = document.getElementById("board");
+var cells = [];
+for (var i = 0; i < 9; i++) {
+    var b = document.createElement("button");
+    b.className = "cell";
+    b.dataset.cell = i;
+    b.addEventListener("click", function () { move(parseInt(this.dataset.cell, 10)); });
+    boardEl.appendChild(b);
+    cells.push(b);
+}
+
+function myName() {
+    var name = nameInput.value.trim().slice(0, 20);
+    if (name) { try { localStorage.setItem("nova_name", name); } catch (e) {} }
+    return name;
+}
+
+async function post(path, body) {
+    var res = await fetch(path, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body)
+    });
+    return res.json();
+}
+
+function enterGame(data) {
+    room = data.room; mySymbol = data.player; myToken = data.token;
+    document.getElementById("lobbyPanel").style.display = "none";
+    document.getElementById("gamePanel").style.display = "block";
+    document.getElementById("roomCode").textContent = room;
+    render(data);
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(poll, 1500);
+}
+
+document.getElementById("createBtn").addEventListener("click", async function () {
+    if (!myName()) { lobbyMsg.textContent = "Enter your name first."; return; }
+    try {
+        var data = await post("/api/rooms", {name: myName()});
+        if (data.success) enterGame(data);
+        else lobbyMsg.textContent = data.message || "Could not create room.";
+    } catch (e) { lobbyMsg.textContent = "Could not reach NOVA."; }
+});
+
+document.getElementById("joinBtn").addEventListener("click", async function () {
+    if (!myName()) { lobbyMsg.textContent = "Enter your name first."; return; }
+    var code = codeInput.value.trim();
+    if (code.length !== 4) { lobbyMsg.textContent = "Enter the 4-digit room code."; return; }
+    try {
+        var data = await post("/api/rooms/join", {room: code, name: myName()});
+        if (data.success) enterGame(data);
+        else lobbyMsg.textContent = data.message || "Could not join room.";
+    } catch (e) { lobbyMsg.textContent = "Could not reach NOVA."; }
+});
+
+async function poll() {
+    if (!room) return;
+    try {
+        var res = await fetch("/api/rooms/state?room=" + room);
+        var data = await res.json();
+        if (data.success) render(data);
+        else document.getElementById("status").textContent = data.message || "Room ended.";
+    } catch (e) {}
+}
+
+async function move(cell) {
+    try {
+        var data = await post("/api/rooms/move", {room: room, token: myToken, cell: cell});
+        if (data.success) render(data);
+    } catch (e) {}
+}
+
+document.getElementById("rematchBtn").addEventListener("click", async function () {
+    try {
+        var data = await post("/api/rooms/rematch", {room: room, token: myToken});
+        if (data.success) render(data);
+    } catch (e) {}
+});
+
+document.getElementById("leaveBtn").addEventListener("click", function () {
+    room = null; mySymbol = null; myToken = null;
+    if (pollTimer) clearInterval(pollTimer);
+    document.getElementById("gamePanel").style.display = "none";
+    document.getElementById("lobbyPanel").style.display = "block";
+});
+
+function render(data) {
+    document.querySelector("#playerX span").textContent = data.players.X || "...";
+    document.querySelector("#playerO span").textContent = data.players.O || "waiting...";
+    document.getElementById("scoreX").textContent = "wins: " + data.scores.X;
+    document.getElementById("scoreO").textContent = "wins: " + data.scores.O + " · draws: " + data.scores.draw;
+    document.getElementById("playerX").className =
+        "player" + (!data.winner && data.turn === "X" && data.players.O ? " turn" : "");
+    document.getElementById("playerO").className =
+        "player" + (!data.winner && data.turn === "O" && data.players.O ? " turn" : "");
+    data.board.forEach(function (v, i) {
+        cells[i].textContent = v;
+        cells[i].className = "cell" + (v ? " " + v.toLowerCase() : "");
+        cells[i].disabled = !!v || !!data.winner || !data.players.O || data.turn !== mySymbol;
+    });
+    var status = document.getElementById("status");
+    if (!data.players.O) status.textContent = "Waiting for your friend to join with code " + data.room + "...";
+    else if (data.winner === "draw") status.textContent = "Round " + data.round + ": draw!";
+    else if (data.winner) status.textContent = data.players[data.winner] + " (" + data.winner + ") wins round " + data.round + "!";
+    else status.textContent = data.turn === mySymbol
+        ? "Your turn (" + mySymbol + ")"
+        : data.players[data.turn] + "'s turn (" + data.turn + ")";
+    document.getElementById("rematchBtn").style.display = data.winner ? "block" : "none";
+}
+</script>
+</body>
+</html>
