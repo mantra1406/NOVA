@@ -582,7 +582,7 @@ def handle_request(client, request, ip):
     public_pages = {
         "/": ("index.html", "text/html"),
         "/index.html": ("index.html", "text/html"),
-        "/arcade": ("module.html", "text/html"),
+        "/arcade": ("arcade.html", "text/html"),
         "/ai": ("module.html", "text/html"),
         "/community": ("module.html", "text/html"),
         "/network": ("module.html", "text/html"),
