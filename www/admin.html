@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NOVA | Admin</title>
+    <link rel="stylesheet" href="/style.css">
+
+    <style>
+        .admin-wrap {
+            width: min(1050px, 92%);
+            margin: 55px auto;
+        }
+
+        .admin-panel {
+            background: rgba(255,255,255,0.85);
+            border: 1px solid #dce8f8;
+            border-radius: 22px;
+            padding: 30px;
+            margin-bottom: 22px;
+            box-shadow: 0 12px 40px rgba(35,80,140,0.08);
+        }
+
+        .hidden { display: none; }
+
+        .admin-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 14px;
+            margin: 9px 0 18px;
+            border: 1px solid #cbd9ed;
+            border-radius: 11px;
+            font-size: 15px;
+        }
+
+        .admin-button {
+            border: 0;
+            border-radius: 11px;
+            padding: 12px 19px;
+            background: #2463c5;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .admin-button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .delete-button {
+            background: #c0392b;
+        }
+
+        .admin-message {
+            margin-top: 14px;
+            min-height: 22px;
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 14px;
+            margin: 20px 0;
+        }
+
+        .dashboard-card {
+            padding: 20px;
+            background: #f2f7ff;
+            border: 1px solid #dce8f8;
+            border-radius: 15px;
+        }
+
+        .dashboard-card strong {
+            display: block;
+            font-size: 24px;
+            color: #2058a6;
+            margin-top: 8px;
+        }
+
+        .admin-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .file-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            padding: 14px 0;
+            border-bottom: 1px solid #e2eaf5;
+        }
+
+        .file-row strong {
+            overflow-wrap: anywhere;
+        }
+
+        .file-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .admin-footer {
+            text-align: center;
+            color: #718096;
+            margin: 35px 0;
+            font-size: 13px;
+        }
+    </style>
+</head>
+
+<body>
+    <header class="navbar">
+        <a href="/" class="brand">NOVA</a>
+        <nav>
+            <a href="/">Home</a>
+            <a href="/files">Public File Space</a>
+        </nav>
+    </header>
+
+    <main class="admin-wrap">
+
+        <!-- LOGIN -->
+        <section id="loginPanel" class="admin-panel hidden">
+            <h1>Admin Login</h1>
+            <p>Sign in to manage NOVA.</p>
+
+            <form id="loginForm">
+                <label>Username</label>
+                <input id="username" class="admin-input"
+                       autocomplete="username" required>
+
+                <label>Password</label>
+                <input id="password" class="admin-input"
+                       type="password"
+                       autocomplete="current-password" required>
+
+                <button class="admin-button" type="submit">
+                    Login to NOVA
+                </button>
+            </form>
+
+            <div id="loginMessage" class="admin-message"></div>
+        </section>
+
+        <!-- DASHBOARD -->
+        <section id="dashboardPanel" class="hidden">
+
+            <div class="admin-panel">
+                <div class="admin-top">
+                    <div>
+                        <h1>NOVA Control Center</h1>
+                        <p>Administrator dashboard</p>
+                    </div>
+
+                    <button id="logoutButton" class="admin-button">
+                        Logout
+                    </button>
+                </div>
+
+                <div class="dashboard-grid">
+                    <div class="dashboard-card">
+                        Device
+                        <strong id="deviceValue">ESP32</strong>
+                    </div>
+
+                    <div class="dashboard-card">
+                        Wi-Fi
+                        <strong id="wifiValue">NOVA</strong>
+                    </div>
+
+                    <div class="dashboard-card">
+                        Free RAM
+                        <strong id="ramValue">--</strong>
+                    </div>
+
+                    <div class="dashboard-card">
+                        File Count
+                        <strong id="fileCount">0</strong>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- MODULE MANAGEMENT -->
+              <div class="admin-panel">
+                <h2>Module Management</h2>
+                <p>Enable or disable public NOVA modules.</p>
+
+                <div id="moduleControls">
+                    Loading module settings...
+                </div>
+
+                <p id="moduleMessage" class="admin-message"></p>
+            </div>
+            
+            <!-- FILE UPLOAD -->
+            <div class="admin-panel">
+                <h2>File Manager</h2>
+                <p>Upload files to make them available to all NOVA users.</p>
+
+                <input
+                    id="fileInput"
+                    class="admin-input"
+                    type="file"
+                >
+
+                <button id="uploadButton" class="admin-button">
+                    Upload File
+                </button>
+
+                <p id="uploadMessage" class="admin-message"></p>
+                <small>Maximum file size: 64 KB per file.</small>
+            </div>
+
+            <!-- FILE LIST -->
+            <div class="admin-panel">
+                <div class="admin-top">
+                    <h2>Uploaded Files</h2>
+                    <button id="refreshButton" class="admin-button">
+                        Refresh
+                    </button>
+                </div>
+
+                <div id="adminFileList">Loading files...</div>
+            </div>
+
+        </section>
+
+        <footer class="admin-footer">
+            NOVA 2.0 · DEVELOPED BY JOYSAD
+        </footer>
+    </main>
+
+    <script>
+        const loginPanel = document.getElementById("loginPanel");
+        const dashboardPanel = document.getElementById("dashboardPanel");
+
+        function showLogin() {
+            loginPanel.classList.remove("hidden");
+            dashboardPanel.classList.add("hidden");
+        }
+
+        function showDashboard() {
+            loginPanel.classList.add("hidden");
+            dashboardPanel.classList.remove("hidden");
+            loadDashboard();
+            loadAdminFiles();
+            loadModules();
+        }
+
+        async function checkSession() {
+            try {
+                const response = await fetch("/api/admin/me", {
+                    credentials: "same-origin"
+                });
+
+                if (response.ok) {
+                    showDashboard();
+                } else {
+                    showLogin();
+                }
+            } catch (error) {
+                showLogin();
+            }
+        }
+
+        document.getElementById("loginForm").addEventListener(
+            "submit", async function(event) {
+                event.preventDefault();
+
+                const message = document.getElementById("loginMessage");
+                message.textContent = "Signing in...";
+
+                try {
+                    const response = await fetch("/api/admin/login", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        credentials: "same-origin",
+                        body: JSON.stringify({
+                            username: document.getElementById("username").value,
+                            password: document.getElementById("password").value
+                        })
+                    });
+
+                    const result = await response.json();
+
+                    if (response.ok && result.success) {
+                        document.getElementById("password").value = "";
+                        message.textContent = "";
+                        showDashboard();
+                    } else {
+                        message.textContent =
+                            result.message || "Login failed.";
+                    }
+                } catch (error) {
+                    message.textContent = "Cannot connect to NOVA.";
+                }
+            }
+        );
+
+        async function loadDashboard() {
+            try {
+                const response = await fetch("/api/admin/dashboard", {
+                    credentials: "same-origin"
+                });
+
+                if (!response.ok) {
+                    showLogin();
+                    return;
+                }
+
+                const data = await response.json();
+
+                document.getElementById("deviceValue").textContent =
+                    data.device;
+
+                document.getElementById("wifiValue").textContent =
+                    data.wifi;
+
+                document.getElementById("ramValue").textContent =
+                    Math.round(data.free_ram / 1024) + " KB";
+
+            } catch (error) {
+                console.log("Dashboard status unavailable.");
+            }
+        }
+
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + " B";
+            return (bytes / 1024).toFixed(1) + " KB";
+        }
+
+        async function loadAdminFiles() {
+            const container = document.getElementById("adminFileList");
+
+            try {
+                const response = await fetch("/api/files");
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error("Could not load files");
+                }
+
+                container.innerHTML = "";
+
+                document.getElementById("fileCount").textContent =
+                    data.files.length;
+
+                if (data.files.length === 0) {
+                    container.textContent = "No files uploaded yet.";
+                    return;
+                }
+
+                data.files.forEach(file => {
+                    const row = document.createElement("div");
+                    row.className = "file-row";
+
+                    const info = document.createElement("div");
+                    const name = document.createElement("strong");
+                    name.textContent = file.name;
+
+                    const size = document.createElement("small");
+                    size.textContent = " · " + formatSize(file.size);
+
+                    info.appendChild(name);
+                    info.appendChild(size);
+
+                    const actions = document.createElement("div");
+                    actions.className = "file-actions";
+
+                    const download = document.createElement("a");
+                    download.className = "admin-button";
+                    download.textContent = "Download";
+                    download.href =
+                        "/download/" + encodeURIComponent(file.name);
+
+                    const remove = document.createElement("button");
+                    remove.className = "admin-button delete-button";
+                    remove.textContent = "Delete";
+
+                    remove.addEventListener("click", async function() {
+                        if (!confirm("Delete " + file.name + "?")) return;
+
+                        try {
+                            const result = await fetch("/api/admin/delete", {
+                                method: "POST",
+                                headers: {"Content-Type": "application/json"},
+                                credentials: "same-origin",
+                                body: JSON.stringify({name: file.name})
+                            });
+
+                            const data = await result.json();
+
+                            if (!result.ok || !data.success) {
+                                alert(data.message || "Delete failed.");
+                                return;
+                            }
+
+                            loadAdminFiles();
+                        } catch (error) {
+                            alert("Unable to delete file.");
+                        }
+                    });
+
+                    actions.appendChild(download);
+                    actions.appendChild(remove);
+
+                    row.appendChild(info);
+                    row.appendChild(actions);
+
+                    container.appendChild(row);
+                });
+
+            } catch (error) {
+                container.textContent = "Unable to load files.";
+            }
+        }
+
+        document.getElementById("uploadButton").addEventListener(
+            "click", async function() {
+                const input = document.getElementById("fileInput");
+                const message = document.getElementById("uploadMessage");
+                const button = document.getElementById("uploadButton");
+
+                if (!input.files.length) {
+                    message.textContent = "Select a file first.";
+                    return;
+                }
+
+                const file = input.files[0];
+
+                if (file.size === 0 || file.size > 64 * 1024) {
+                    message.textContent =
+                        "Choose a file between 1 byte and 64 KB.";
+                    return;
+                }
+
+                button.disabled = true;
+                message.textContent = "Uploading...";
+
+                try {
+                    const response = await fetch("/api/admin/upload", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/octet-stream",
+                            "X-Filename": file.name.replace(/[^a-zA-Z0-9._-]/g, "_")
+                        },
+                        credentials: "same-origin",
+                        body: file
+                    });
+
+                    const result = await response.json();
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.message || "Upload failed.");
+                    }
+
+                    message.textContent = "Upload successful!";
+                    input.value = "";
+                    loadAdminFiles();
+
+                } catch (error) {
+                    message.textContent = error.message;
+                } finally {
+                    button.disabled = false;
+                }
+            }
+        );
+
+        document.getElementById("refreshButton").addEventListener(
+            "click", loadAdminFiles
+        );
+
+        document.getElementById("logoutButton").addEventListener(
+            "click", async function() {
+                try {
+                    await fetch("/api/admin/logout", {
+                        method: "POST",
+                        credentials: "same-origin"
+                    });
+                } finally {
+                    showLogin();
+                    document.getElementById("loginMessage").textContent =
+                        "You have been logged out.";
+                }
+            }
+        );
+        async function loadModules() {
+            const container = document.getElementById("moduleControls");
+            const message = document.getElementById("moduleMessage");
+
+            try {
+                const response = await fetch("/api/admin/modules", {
+                    credentials: "same-origin"
+                });
+
+                if (!response.ok) {
+                    throw new Error("Authentication required");
+                }
+
+                const data = await response.json();
+
+                container.innerHTML = "";
+
+                const labels = {
+                    arcade: "NOVA Arcade",
+                    ai: "AI Lab",
+                    community: "Community",
+                    network: "Network",
+                    files: "File Space",
+                    system: "System Monitor"
+                };
+
+                Object.keys(labels).forEach(name => {
+                    const row = document.createElement("div");
+                    row.className = "file-row";
+
+                    const label = document.createElement("strong");
+                    label.textContent = labels[name];
+
+                    const toggle = document.createElement("input");
+                    toggle.type = "checkbox";
+                    toggle.checked = data.modules[name];
+                    toggle.style.width = "22px";
+                    toggle.style.height = "22px";
+
+                    toggle.addEventListener("change", async function() {
+                        toggle.disabled = true;
+                        message.textContent = "Saving settings...";
+
+                        try {
+                            const result = await fetch("/api/admin/modules", {
+                                method: "POST",
+                                headers: {
+                                    "Content-Type": "application/json"
+                                },
+                                credentials: "same-origin",
+                                body: JSON.stringify({
+                                    name: name,
+                                    enabled: toggle.checked
+                                })
+                            });
+
+                            const responseData = await result.json();
+
+                            if (!result.ok || !responseData.success) {
+                                throw new Error(
+                                    responseData.message || "Update failed"
+                                );
+                            }
+
+                            message.textContent =
+                                labels[name] + " updated successfully.";
+
+                        } catch (error) {
+                            toggle.checked = !toggle.checked;
+                            message.textContent = error.message;
+                        } finally {
+                            toggle.disabled = false;
+                        }
+                    });
+
+                    row.appendChild(label);
+                    row.appendChild(toggle);
+                    container.appendChild(row);
+                });
+
+            } catch (error) {
+                container.textContent = "Unable to load module settings.";
+                message.textContent = error.message;
+            }
+        }
+        
+        
+        checkSession();
+    </script>
+</body>
+</html>

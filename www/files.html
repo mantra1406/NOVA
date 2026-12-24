@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NOVA | File Space</title>
+    <link rel="stylesheet" href="/style.css">
+
+    <style>
+        .files-wrap {
+            width: min(1100px, 92%);
+            margin: 55px auto;
+        }
+
+        .file-card {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            padding: 18px;
+            margin: 12px 0;
+            background: rgba(255,255,255,0.85);
+            border: 1px solid #dce8f8;
+            border-radius: 15px;
+            flex-wrap: wrap;
+        }
+
+        .file-info strong {
+            display: block;
+            color: #173b70;
+            overflow-wrap: anywhere;
+        }
+
+        .file-info small {
+            color: #718096;
+        }
+
+        .download-btn {
+            background: #2463c5;
+            color: white;
+            text-decoration: none;
+            padding: 11px 18px;
+            border-radius: 10px;
+            font-size: 14px;
+        }
+
+        .empty-files {
+            padding: 35px;
+            text-align: center;
+            color: #718096;
+            background: #f3f7fd;
+            border-radius: 15px;
+        }
+    </style>
+</head>
+
+<body>
+    <header class="navbar">
+        <a href="/" class="brand">NOVA</a>
+        <nav>
+            <a href="/">Home</a>
+            <a href="/arcade">Arcade</a>
+            <a href="/ai">AI Lab</a>
+            <a href="/network">Network</a>
+        </nav>
+    </header>
+
+    <main class="files-wrap">
+        <h1>File Space</h1>
+        <p>Browse and download files shared by the NOVA administrator.</p>
+
+        <div id="fileCount">Loading files...</div>
+
+        <div id="fileList"></div>
+
+        <p id="fileMessage"></p>
+    </main>
+
+    <footer class="admin-footer">
+        NOVA 2.0 · DEVELOPED BY JOYSAD
+    </footer>
+
+    <script>
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + " B";
+            if (bytes < 1024 * 1024)
+                return (bytes / 1024).toFixed(1) + " KB";
+            return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+        }
+
+        async function loadFiles() {
+            const list = document.getElementById("fileList");
+            const count = document.getElementById("fileCount");
+            const message = document.getElementById("fileMessage");
+
+            try {
+                const response = await fetch("/api/files");
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error("Could not load files.");
+                }
+
+                list.innerHTML = "";
+                count.textContent =
+                    data.files.length + " file(s) available";
+
+                if (data.files.length === 0) {
+                    list.innerHTML =
+                        '<div class="empty-files">No files have been uploaded yet.</div>';
+                    return;
+                }
+
+                data.files.forEach(file => {
+                    const card = document.createElement("div");
+                    card.className = "file-card";
+
+                    const info = document.createElement("div");
+                    info.className = "file-info";
+
+                    const name = document.createElement("strong");
+                    name.textContent = file.name;
+
+                    const size = document.createElement("small");
+                    size.textContent = formatSize(file.size);
+
+                    info.appendChild(name);
+                    info.appendChild(size);
+
+                    const download = document.createElement("a");
+                    download.className = "download-btn";
+                    download.textContent = "Download";
+                    download.href =
+                        "/download/" + encodeURIComponent(file.name);
+
+                    card.appendChild(info);
+                    card.appendChild(download);
+                    list.appendChild(card);
+                });
+
+            } catch (error) {
+                message.textContent = "Unable to load files from NOVA.";
+            }
+        }
+
+        loadFiles();
+    </script>
+</body>
+</html>
