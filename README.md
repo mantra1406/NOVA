@@ -1,6 +1,6 @@
 # NOVA
 
-![NOVA](docs/thumbnail.jpg)
+![NOVA](NOVA%20thumbnail.jpg)
 
 A standalone offline web platform running on a single ESP32
 (MicroPython). The ESP32 creates its own WPA2 Wi-Fi access point
@@ -8,7 +8,7 @@ and serves the whole website itself at `http://192.168.4.1` — no
 internet, cloud or laptop needed. Up to 6 devices can join and
 use it at the same time.
 
-**[Watch the 57-second demo video](docs/demo.mp4)**
+**[Watch the 57-second demo video](demo.mp4)**
 
 Developed by **Mantra Raj Shrivastava**.
 
