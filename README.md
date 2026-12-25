@@ -1,83 +1,62 @@
-# NOVA 2.0
+# NOVA
 
-A standalone local web platform running on an ESP32 (MicroPython).
-The ESP32 creates its own WPA2 Wi-Fi access point and serves the
-whole website itself at `http://192.168.4.1` — no internet, cloud
-or laptop needed in normal operation.
+![NOVA](docs/thumbnail.jpg)
 
-**Your universe. Your rules.**
+A standalone offline web platform running on a single ESP32
+(MicroPython). The ESP32 creates its own WPA2 Wi-Fi access point
+and serves the whole website itself at `http://192.168.4.1` — no
+internet, cloud or laptop needed. Up to 6 devices can join and
+use it at the same time.
+
+**[Watch the 57-second demo video](docs/demo.mp4)**
+
+Developed by **Mantra Raj Shrivastava**.
 
 ## Modules
 
-- **Home / module hub** — landing page linking every module, with
-  admin-controlled on/off toggles that persist across restarts and
-  are enforced by the backend (disabled module = HTTP 403).
-- **Admin** — login with session cookie, 30-minute inactivity
-  timeout, lockout after 5 failed attempts, module toggles,
-  device status, and a remote Restart ESP32 action.
-- **File Space** — public file list/download; admin-only
-  upload/delete with streamed transfers.
-- **System Monitor** (`/system`) — live free RAM, uptime,
-  connected clients, Wi-Fi/IP and storage, refreshed every
-  5 seconds.
-- **NOVA Arcade** (`/arcade`) — Snake (`/arcade/snake`) and
-  Breakout (`/arcade/breakout`). Both run entirely in the
-  player's browser, so the ESP32 does no work during gameplay
-  and other pages stay responsive.
-- **SD card storage** — an optional SPI MicroSD module (32GB
-  tested size) mounts at `/sd`; File Space then stores in
-  `/sd/uploads` with a 2 MB per-file limit. Without a card,
-  NOVA falls back to internal flash with a 64 KB limit.
-- **Community chat** (`/community`) — open chat with a name
-  entered beforehand; messages expire after 1 hour, only the
-  latest 50 are kept, and all chat clears on reboot (RAM only).
-- **Multiplayer Tic-Tac-Toe** (`/arcade/multiplayer`) — create
-  a room, share the 4-digit code, play head-to-head with
-  scores and rematches. Rooms auto-delete after 30 min idle.
-- **AI Lab / Network** — placeholder modules.
+- **Arcade** (`/arcade`) — Snake, Breakout, and multiplayer
+  Tic-Tac-Toe with 4-digit room codes. Games run in the player's
+  browser, so the ESP32 stays responsive for everyone else.
+- **Community** (`/community`) — open chat with online-users
+  list; RAM-only, messages expire after 1 hour, clears on reboot.
+- **AI Lab** (`/ai`) — offline rule-based assistant (help, maths,
+  unit conversion, tools) running entirely in the browser.
+- **File Space** (`/files`) — 32GB SD-card storage with live
+  search, sort, in-page preview (images/PDF/text/audio/video)
+  and downloads; internal-flash fallback without a card.
+- **Network** (`/network`) — SSID, address, connected devices,
+  uptime and join instructions.
+- **System Monitor** (`/system`) — live RAM, uptime, clients,
+  Wi-Fi/IP and storage.
+- **Admin** (`/admin`) — module toggles, Wi-Fi name/password
+  change, connected-user block/unblock, admin credential change,
+  chat clearing and remote restart. Settings persist in
+  `/nova_config.json`.
 
 ## Hardware
 
-- ESP32 DevKit (ESP-WROOM-32) running MicroPython
-- Optional MicroSD SPI module, wired to the standard VSPI pins:
-
-  | SD module | ESP32 |
-  |-----------|-------|
-  | VCC | 3V3 (bare slot) or VIN (module with regulator) |
-  | GND | GND |
-  | CS | GPIO 5 |
-  | SCK / CLK | GPIO 18 |
-  | MISO / DO | GPIO 19 |
-  | MOSI / DI | GPIO 23 |
-
-  Format the card **FAT32** (exFAT/NTFS will not mount).
+- ESP32 dev board (MicroPython v1.29)
+- SPI MicroSD module: CS GPIO5, SCK GPIO18, MOSI GPIO23,
+  MISO GPIO19; module VCC on **VIN** (5V), common GND
+- SD card must be **MBR + FAT32** (GPT will not mount in
+  MicroPython)
 
 ## Setup
 
-1. **Set your own credentials first.** In `main.py`, change
-   `WIFI_PASSWORD`, `ADMIN_USERNAME` and `ADMIN_PASSWORD`
-   (the values in this repo are placeholders).
-2. Upload to the ESP32 root with Thonny (or any MicroPython tool):
-   `main.py` and `sdcard.py`.
-3. Upload the contents of `www/` into `/www` on the device.
-4. Restart the board, join the `NOVA` Wi-Fi network, and open
-   `http://192.168.4.1`.
+1. Set your own `WIFI_PASSWORD`, `ADMIN_USERNAME` and
+   `ADMIN_PASSWORD` in `main.py` (placeholders in this repo).
+2. Upload `main.py`, `sdcard.py` and the `www/` folder to the
+   device (Thonny or `mpremote`).
+3. For best stability precompile `main.py` to bytecode with
+   `mpy-cross` and load it from a tiny `main.py` — parsing a
+   large source file at boot can starve Wi-Fi of memory
+   (`WiFi Out of Memory`).
+4. Restart, join the **NOVA** Wi-Fi, open `http://192.168.4.1`.
 
-## Layout
+## Notes
 
-```
-main.py      MicroPython server: AP, routes, auth, modules, files
-sdcard.py    MicroPython SPI SD-card driver (MIT, MicroPython project)
-www/         Frontend pages served by the ESP32
-```
-
-## Notes / limitations
-
-- HTTP only (no TLS on the ESP32 AP).
-- Single-threaded server: one request at a time; large transfers
-  can briefly delay other visitors. Games avoid this by running
-  fully client-side.
-- Sessions live in RAM and reset on reboot; module toggles
-  persist in `/nova_config.json`.
-
-Developed by JOYSAD.
+- HTTP only (no TLS on this class of device setup).
+- Single-threaded server: requests queue; idle browser
+  preconnect sockets are dropped after 1.5s so they cannot
+  block other users.
+- Chat and game rooms are RAM-only by design.
